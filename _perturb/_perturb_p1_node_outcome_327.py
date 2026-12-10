@@ -46,9 +46,10 @@ CASES = [
     ('X9 部分失败也追加', AN,
      '    if total > 0 and failed >= total:\n',
      '    if total > 0 and failed > 0:  # 扰动\n'),
-    ('X10 全失败改判 incomplete（越权改 v4.312）', AN,
-     '            output = output + _all_tools_failed_note(self.name, _tc_total, _tc_failed)\n',
-     '            incomplete = incomplete or bool(_all_tools_failed_note(self.name, _tc_total, _tc_failed))  # 扰动\n'),
+    # v4.328.0：原 X10「全失败改判 incomplete」已是新口径（不再是变异），改成「不传 tool_total」
+    ('X10 不传 tool_total（退回 v4.312 口径）', AN,
+     '                has_text=bool(output.strip()), tool_total=_tc_total):\n',
+     '                has_text=bool(output.strip())):  # 扰动\n'),
 ]
 
 

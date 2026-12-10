@@ -225,6 +225,7 @@ class AgentNode:
         # Agent 工具循环
         output = ""
         incomplete = False   # v4.166.0：跑满轮次而无正文时置位
+        _inc_reason = ""     # v4.328.0：incomplete 的原因（任务板 / 日志 / 结项报告用）
         _tc_total = 0        # v4.309.0 P1-2：本节点工具调用总数/失败数
         _tc_failed = 0
         # v4.125 M-08：角色级模型——角色卡「模型」字段填了档位名则锁定该档位。
@@ -347,11 +348,12 @@ class AgentNode:
                           f"仅完成 {_tool_n} 次工具调用）" if _tool_n else
                           f"（{self.name} 在 {self.max_turns} 轮内未产出任何内容）")
                 incomplete = True
+                _inc_reason = "跑满 %d 轮未产出正文" % self.max_turns
                 log.warning("AgentNode [%s] 跑满 %d 轮无正文（工具调用 %d 次），标记 incomplete",
                             self.name, self.max_turns, _tool_n)
 
-        # v4.327.0：工具全失败却交了正文 —— 按 v4.312 仍算完整（判定不改），
-        # 但把事实写进产出，PM 验收和下游成员看得见，不当成有证据的结论接着用。
+        # v4.327.0：工具全失败却交了正文 —— 把事实写进产出，PM 验收和下游成员看得见。
+        # v4.328.0：这种情况现在同时判 incomplete（见下方 tool_total），说明照样保留。
         if output.strip() and not incomplete:
             output = output + _all_tools_failed_note(self.name, _tc_total, _tc_failed)
         # 更新 state
@@ -359,15 +361,21 @@ class AgentNode:
         state[self.name + "_output"] = output
         # v4.309.0 P1-2：有工具调用但存在失败 → 即使模型补了正文也算未完成，
         # 杜绝「write_file 抛异常、模型说『报告已完成』→ 节点标 completed」假成功。
+        # v4.328.0：传 tool_total 走精确口径 —— 工具全失败 / 空正文都判 incomplete，
+        # 部分失败换法成功并交了正文仍算完整（v4.312 本意保留）。
         if _es309.node_should_incomplete(
                 tool_failed=_tc_failed, tool_called=(_tc_total > 0),
-                has_text=bool(output.strip())):
+                has_text=bool(output.strip()), tool_total=_tc_total):
+            if not incomplete:
+                _inc_reason = _es309.node_incomplete_reason(
+                    _tc_failed, _tc_total, bool(output.strip()))
             incomplete = True
         if incomplete:
             # v4.166.0：显式标记，供 PM / 报告区分「真产出」与「只跑了工具」。
             # v4.289.2：同时写框架保留键，否则主工作流直接注册 AgentNode.run
             # 时 TaskGraph 看不到 incomplete，会把无产出节点误标 completed。
             state[self.name + "_incomplete"] = True
+            state[self.name + "_incomplete_reason"] = _inc_reason or "未形成有效交付"
             state[INCOMPLETE_FLAG] = True
         # 把本 agent 的消息追加到 context 供后续用
         history = json.dumps(

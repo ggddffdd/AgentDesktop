@@ -68,6 +68,7 @@ _perturb_no_self_action_283.py
 _perturb_offpeak_schedule_278.py
 _perturb_p0_resume_guards_322.py
 _perturb_p1_boundary_audit_324.py
+_perturb_p1_completion_328.py
 _perturb_p1_guard_304.py
 _perturb_p1_node_outcome_327.py
 _perturb_p1_outcome_ext_326.py

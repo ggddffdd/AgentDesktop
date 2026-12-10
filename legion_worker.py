@@ -62,6 +62,20 @@ import legion
 from task_graph import TaskGraph, INCOMPLETE_FLAG
 from agent_node import AgentNode
 
+
+def _member_incomplete_reason(result, name):
+    """v4.328.0：成员节点判 incomplete 的原因（agent_node 写在 <name>_incomplete_reason）。
+
+    v4.328 起「工具全部失败」「调了工具但空正文」也判 incomplete，不再只有跑满轮次；
+    任务板 / 日志 / 结项报告原来一律写「跑满轮次未产出正文」，对这两种情况是错的。
+    取不到原因时退回旧说法。
+    """
+    if isinstance(result, dict):
+        why = result.get(str(name or "") + "_incomplete_reason")
+        if why:
+            return str(why)
+    return "跑满轮次但未产出正文"
+
 # v4.167.0：统一取消令牌（纯标准库）
 from cancel_token import CancelledError
 
@@ -588,12 +602,13 @@ class LegionWorker(QThread):
                     if isinstance(r, dict):
                         out_txt = (r.get(tid + "_output") or "").strip()
                     if _inc:
+                        _why = _member_incomplete_reason(r, getattr(agent, "name", ""))
                         self._board(board_key, role=role_name, wave=wave_no,
                                     status="incomplete", chars=len(out_txt),
-                                    summary=(out_txt.replace("\n", " ")[:80]
-                                             or "跑满轮次无正文产出"))
+                                    summary=(_why + "｜" + out_txt.replace("\n", " ")[:60]
+                                             if out_txt else _why))
                         self.log_line.emit(
-                            f"  [{tid}] ⚠️ 成员跑满轮次但未产出正文（incomplete）"
+                            f"  [{tid}] ⚠️ 成员{_why}（incomplete）"
                             f"—— 不计为完成，已显式标注\n")
                     else:
                         self._board(board_key, role=role_name, wave=wave_no, status="done",
@@ -747,8 +762,9 @@ class LegionWorker(QThread):
                 # 与 failed 分开登记：一个是"崩了"，一个是"跑了但没产出"，
                 # 复盘时要能分清是模型挂了还是任务本身就写不出东西。
                 _rn = self._role_name(role)
-                self._wave_incomplete_members.setdefault(wi, []).append(_rn)
-                self._log(f"  ⚠️ 成员 {_rn} 跑满轮次未产出正文（incomplete）"
+                _why = _member_incomplete_reason(getattr(_node, "result", None), _tid)
+                self._wave_incomplete_members.setdefault(wi, []).append(f"{_rn}（{_why}）")
+                self._log(f"  ⚠️ 成员 {_rn} {_why}（incomplete）"
                           f"—— 不计为完成，已显式标注")
         return _state
 
@@ -1238,8 +1254,8 @@ class LegionWorker(QThread):
                 for _w, _rns in sorted(self._wave_incomplete_members.items(),
                                        key=lambda x: int(x[0])):
                     _wf2.append(f"第{int(_w) + 1}波：" + "、".join(_rns)
-                                + " 跑满轮次未产出正文（无有效交付物）")
-                _sum = (_sum + "\n\n---\n\n## ⚠️ 成员无产出（incomplete · 系统补录）\n"
+                                + " 未形成有效交付（无有效交付物，原因见括号）")
+                _sum = (_sum + "\n\n---\n\n## ⚠️ 成员无产出 / 无有效交付（incomplete · 系统补录）\n"
                         + "\n".join(_wf2)).strip()
             # v4.168.0（审查 #4）：顾问模式「带风险接受」的波次，结项报告必须点名 ——
             # 否则最终状态是 done，但某几波其实没过验收，事后无从追溯。

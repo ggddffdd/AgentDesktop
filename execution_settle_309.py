@@ -125,7 +125,7 @@ def workflow_guard_ok(incomplete=False, executed=True, early_return=False):
 
 
 def node_should_incomplete(tool_failed=0, tool_called=False, has_text=False,
-                           model_call_failed=False):
+                           model_call_failed=False, tool_total=None):
     """AgentNode 是否应标记 INCOMPLETE_FLAG。
 
     报告核心场景：本轮有工具调用且**全部失败**，模型却补了正文就 break，
@@ -138,14 +138,52 @@ def node_should_incomplete(tool_failed=0, tool_called=False, has_text=False,
     - 有工具调用且失败数 > 0 且无正文 → incomplete；
     - 无任何工具调用且无正文 → incomplete。
     单纯「有正文且工具都成功」不算 incomplete。
+
+    v4.328.0（大哥定 · 方案 A 精确区分）：v4.312 只收到「失败了几次」，分不清
+    「3 次里失败 1 次、换法成功」和「3 次全部失败、凭空写了结论」，后者被一起放过；
+    「工具都成功但正文为空」也被放过。传入 `tool_total`（本节点工具调用总数）即走
+    精确口径：
+    - 没有正文 → incomplete（不论工具成败，空正文不是交付物）；
+    - 工具调用全部失败 → incomplete（正文没有任何工具结果支撑）；
+    - 部分失败、交了正文 → 完整（保留 v4.312 的本意）。
+    **不传 `tool_total` 时行为与 v4.312 逐字一致**（旧调用方 / 判据 A23 不受影响）。
     """
     if model_call_failed:
         return True
+    if tool_total is not None:
+        try:
+            _total = int(tool_total or 0)
+            _failed = int(tool_failed or 0)
+        except (TypeError, ValueError):
+            return True            # 计数坏了：判不了就按未完成（fail-closed）
+        if not has_text:
+            return True
+        return _total > 0 and _failed >= _total
     if tool_called and int(tool_failed or 0) > 0 and not has_text:
         return True
     if not tool_called and not has_text:
         return True
     return False
+
+
+def node_incomplete_reason(tool_failed=0, tool_total=0, has_text=False,
+                           model_call_failed=False):
+    """v4.328.0：节点判 incomplete 的原因（给任务板 / 日志 / 结项报告看）；不判返回 ""。
+
+    与 node_should_incomplete(…, tool_total=…) 同口径，只多给一句人话。
+    """
+    try:
+        _total = int(tool_total or 0)
+        _failed = int(tool_failed or 0)
+    except (TypeError, ValueError):
+        return "工具调用计数异常，按未完成处理"
+    if model_call_failed:
+        return "模型调用失败"
+    if not has_text:
+        return ("调了 %d 次工具但没有交出正文" % _total) if _total > 0 else "没有交出任何内容"
+    if _total > 0 and _failed >= _total:
+        return "%d 次工具调用全部失败，正文没有任何工具结果支撑" % _total
+    return ""
 
 
 def workflow_finalize_ok(node_statuses):

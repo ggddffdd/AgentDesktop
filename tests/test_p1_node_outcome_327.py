@@ -6,8 +6,8 @@ N1 exec_tool 返回 ToolResult(ok=False) 必须计入 _tc_failed（原来 `resul
 N2 成员看到的工具结果：失败的带「[本次调用失败]」前缀；不可信工具包 <untrusted_tool_output>；
    可信工具（write_file）原样；先截断再包边界（闭合标签不丢）。
 N3 成员系统提示带边界规则。
-N4 工具全失败却交了正文：仍算完整（v4.312 不改），但正文末尾追加「全部失败」说明；
-   部分成功不追加。
+N4 工具全失败却交了正文：正文末尾追加「全部失败」说明；部分成功不追加。
+   （v4.328.0 起该情况同时判 incomplete，见 tests/test_p1_completion_328.py）
 N5 旧式三元组返回仍按成功处理（兼容）。
 真跑 AgentNode.run：模型调用、工具执行、工具表全部打桩，不联网、不落盘。
 """
@@ -85,8 +85,10 @@ def main():
           and st.get("研究员_incomplete") is True, {k: v for k, v in st.items() if "incomplete" in k})
     st, tm, mw, calls = _run([{"content": "", "tool_calls": [_tc(1, "web_fetch")]},
                               {"content": "", "tool_calls": []}], [ok_page])
-    check("N1 对照：工具成功 + 空正文仍按 v4.312 不判 incomplete（判定规则没被顺手改）",
-          not st.get(INCOMPLETE_FLAG), {k: v for k, v in st.items() if "incomplete" in k})
+    # v4.328.0（方案 A）：工具成功 + 空正文也判 incomplete（原为 v4.312 放过的空子）
+    check("N1 对照：工具成功 + 空正文 → incomplete（v4.328）",
+          st.get(INCOMPLETE_FLAG) is True and "没有交出正文" in str(st.get("研究员_incomplete_reason")),
+          {k: v for k, v in st.items() if "incomplete" in k})
 
     print("-- N2 回执前缀与边界 --")
     st, tm, mw, calls = _run([{"content": "", "tool_calls": [_tc(1, "web_fetch"), _tc(2, "write_file")]},
@@ -119,7 +121,10 @@ def main():
     st, tm, mw, calls = _run([{"content": "", "tool_calls": [_tc(1, "web_fetch"), _tc(2, "web_fetch", '{"url": "b"}')]},
                               {"content": "竞品 A 定价 99 元", "tool_calls": []}], [fail, fail])
     out = st.get("研究员_output", "")
-    check("N4 全失败 + 有正文：仍算完整", not st.get(INCOMPLETE_FLAG), st.get(INCOMPLETE_FLAG))
+    # v4.328.0（方案 A）：全部失败 + 有正文判 incomplete，说明照样追加
+    check("N4 全失败 + 有正文：判 incomplete（v4.328）且原因点明全部失败",
+          st.get(INCOMPLETE_FLAG) is True and "全部失败" in str(st.get("研究员_incomplete_reason")),
+          {k: v for k, v in st.items() if "incomplete" in k})
     check("N4 全失败 + 有正文：正文末尾追加说明", out.startswith("竞品 A 定价 99 元") and "全部失败" in out, out[-80:])
     check("N4 说明也进下游上下文", "全部失败" in st.get("context", ""))
     st, tm, mw, calls = _run([{"content": "", "tool_calls": [_tc(1, "web_fetch"), _tc(2, "web_fetch", '{"url": "b"}')]},
@@ -129,9 +134,10 @@ def main():
     check("N4 没调工具不追加", st.get("研究员_output") == "直接回答", st.get("研究员_output"))
 
     print("-- N5 兼容 --")
+    # v4.328.0：空正文现在一律判 incomplete，兼容性改用「有正文」来验
     st, tm, mw, calls = _run([{"content": "", "tool_calls": [_tc(1, "write_file")]},
-                              {"content": "", "tool_calls": []}], [("已写入", [], None)])
-    check("N5 旧式三元组按成功（工具成功 + 空正文不判 incomplete）",
+                              {"content": "写好了", "tool_calls": []}], [("已写入", [], None)])
+    check("N5 旧式三元组按成功（工具成功 + 有正文不判 incomplete）",
           not st.get(INCOMPLETE_FLAG) and tm and tm[0]["content"] == "已写入", (st.get(INCOMPLETE_FLAG), tm))
 
     print("\n汇总：PASS=%d FAIL=%d" % (_p, _f))
