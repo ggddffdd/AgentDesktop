@@ -359,6 +359,105 @@ def admit(item, evidence_mod=None, old_text="", now=None):
                 "verified": False, "evidence_id": None}
 
 
+# ============================================================
+# v4.323.0 P1-12：remember 工具的准入（原来直接 append_memory，整条绕过本模块）
+# ============================================================
+# remember 在每轮必发的核心工具里、半自主可直行，模型（或网页里的注入文本）
+# 一调就进长期记忆，此后每次对话都被当成「用户说过的事实」注入。
+# 规则（拿不准一律进待确认区，不直接驳回 —— 用户在记忆面板点一下就能收）：
+#   ① 本轮用户原话里必须有「记住 / 记下 / 别忘了 …」这类明确要求；
+#   ② 事实里的确定性 token（数字 / 版本 / 路径 / 标识符）必须逐个出现在用户原话里；
+#   ③ 其余文字与用户原话至少有一点字面重合（允许转述，不允许凭空编）。
+#   ④ 通过后按 source=user 走 admit()（置信度 / 冲突等既有规则照旧）。
+# 用户原话由 agent 在每轮开头登记（note_user_turn）。这是本模块唯一的模块级状态，
+# 多个 worker 并发时只保留最后一次；登记错位只会让判定更保守（进待确认区）。
+import time as _time
+
+_REMEMBER_ASK = (
+    "记住", "记下", "记一下", "记着", "记牢", "记得", "存入记忆", "存进记忆", "写进记忆",
+    "写入记忆", "加到记忆", "加入记忆", "别忘了", "不要忘", "帮我记", "以后都", "今后都",
+    "以后请", "以后别", "以后不要", "remember",
+)
+_TURN = {"text": "", "ts": 0.0}
+TURN_MAX_AGE = 3600
+_GROUND_STRIP = re.compile(r"[\s\u3000，。！？、；：,.!?;:'\"“”‘’（）()【】\[\]《》<>…—\-~～·]+")
+_GROUND_SUBJECTS = ("用户的", "用户", "主人的", "主人", "我的", "我")
+GROUND_MIN_RATIO = 0.1
+
+
+def note_user_turn(text, now=None):
+    """agent 每轮开头登记本轮用户原话（remember 准入的比对基线）。"""
+    _TURN["text"] = text if isinstance(text, str) else ""
+    _TURN["ts"] = float(now if now is not None else _time.time())
+
+
+def turn_user_text(now=None, max_age=TURN_MAX_AGE):
+    """取本轮用户原话；过期（> max_age 秒）或没登记过返回 ""。"""
+    t = _TURN.get("text") or ""
+    if not t:
+        return ""
+    cur = float(now if now is not None else _time.time())
+    if cur - float(_TURN.get("ts") or 0) > max_age:
+        return ""
+    return t
+
+
+def asks_to_remember(user_text):
+    s = str(user_text or "").lower()
+    return any(k in s for k in _REMEMBER_ASK)
+
+
+def _ground_norm(s):
+    s = _GROUND_STRIP.sub("", str(s or "").lower())
+    for w in _GROUND_SUBJECTS:
+        s = s.replace(w, "")
+    return s
+
+
+def grounded_in_user(fact, user_text):
+    """事实能不能在用户原话里找到依据。返回 (ok, 原因)。"""
+    u = str(user_text or "")
+    ul = u.lower()
+    miss = [t for t in extract_tokens(fact) if str(t).lower() not in ul]
+    if miss:
+        return False, "这些内容在你的原话里找不到：%s" % "、".join(str(x) for x in miss[:3])
+    f, n = _ground_norm(fact), _ground_norm(u)
+    if len(f) < 2:
+        return True, ""
+    grams = {f[i:i + 2] for i in range(len(f) - 1)}
+    hit = sum(1 for g in grams if g in n)
+    if hit / float(len(grams)) < GROUND_MIN_RATIO:
+        return False, "这条内容和你的原话对不上（可能是模型补充或改写的）"
+    return True, ""
+
+
+def admit_remember(fact, user_text=None, old_text="", now=None):
+    """remember 工具调用的准入判定。返回与 admit() 同形的 dict（绝不抛异常）。"""
+    fact = str(fact or "").strip()
+    base = {"decision": PENDING, "reason": "", "fact": fact, "topic": None,
+            "category": None, "source": SOURCE_INFERENCE, "confidence": None,
+            "expires_at": None, "expires_days": None, "verified": False,
+            "evidence_id": None}
+    try:
+        if not fact:
+            base["reason"] = "内容为空"
+            return base
+        u = turn_user_text(now=now) if user_text is None else str(user_text or "")
+        if not asks_to_remember(u):
+            base["reason"] = ("本轮你没有明确要求记住（这次写记忆是模型自己发起的），"
+                              "已放入待确认区")
+            return base
+        ok, why = grounded_in_user(fact, u)
+        if not ok:
+            base["reason"] = why + "，已放入待确认区"
+            return base
+        return admit({"content": fact, "source": SOURCE_USER}, old_text=old_text, now=now)
+    except Exception as e:
+        log.warning("remember 准入判定异常（降级为待确认）: %s", e)
+        base["reason"] = "准入判定异常：%s" % e
+        return base
+
+
 def summarize(results):
     """把一批判定结果压成一句状态文案（给状态栏用）。"""
     n_admit = sum(1 for r in results if r.get("decision") == ADMIT)

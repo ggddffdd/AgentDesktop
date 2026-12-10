@@ -288,6 +288,29 @@ class AgentExecMixin(object):
         except Exception as e:
             log.warning("补发工具 finished 失败（已忽略）: %s", e)
 
+    def _peel_bad_args(self, tool_calls):
+        """v4.323.0 P1-5：参数 JSON 坏掉的调用不执行，补一条失败回执让模型重发。
+
+        ui._agent_call 已把解析失败的参数换成带 BAD_ARGS_KEY 的合法 JSON
+        （历史里保得住、下轮 API 不 400）。这里在权限决策 / 确认弹窗**之前**拦下：
+        不会拿空参数弹一个看不懂的确认框，更不会用 {} 真去执行。返回其余调用。
+        """
+        from tool_contract import bad_args_error, bad_args_receipt
+        kept = []
+        for tc in tool_calls or []:
+            fn = tc.get("function", {}) if isinstance(tc, dict) else {}
+            fn = fn if isinstance(fn, dict) else {}
+            err = bad_args_error(fn.get("arguments"))
+            if not err:
+                kept.append(tc)
+                continue
+            name = fn.get("name", "")
+            msg = bad_args_receipt(name, err)
+            log.warning("工具参数解析失败，未执行 %s：%s", name, err)
+            self._handle_tool_result(tc, name, fn, msg, [], None,
+                                     tool_result=unexecuted_result(msg, "bad_args"))
+        return kept
+
     def _run_concurrent(self, tool_calls, mw, APP_DIR):
         """并发执行工具调用（`tool_calls` 是 `[(tool_call, decision), ...]`）。
 

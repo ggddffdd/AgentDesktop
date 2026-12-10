@@ -672,6 +672,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         "文件不存在", "命令执行失败", "读取失败", "写入失败", "拒绝：",
         "命令执行超时", "Out-File", "FileOpenFailure", "NotSupportedException",
         "不是内部或外部命令", "未能找到路径", "找不到路径", "无法找到路径",
+        "参数解析失败",  # v4.323.0 P1-5：坏参数回执也算失败步（防模型反复发坏参数空转）
     )
 
     # v4.216.0：_REF_KW/_META_VERBS/_CLAUSE_SEP 的 intent_guard 运行时归一块
@@ -1017,34 +1018,12 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
             self._force_next = True
 
         # v4.60：自检请求检测——强制先调 sys_info 拿真实数据，防模型瞎编
-        _SELF_CHECK_KW = ("自检", "能力盘点", "能力报告", "你能做什么", "你的功能",
-                          "你的能力", "检查一下", "系统状态", "你有什么", "功能清单",
-                          "全貌", "全景报告", "检查问题", "需要修复",
-                          "检测一下", "测试一下", "工具能用吗", "工具正常吗",
-                          "检查工具", "检测工具", "测试工具", "搜索功能",
-                          "检查搜索", "搜索能用吗", "搜索正常吗", "工具自检")
-        # v4.60o：用户要求"记住/保存"真实能力 → 强制 sys_info + 指示写长期记忆
-        _PERSIST_CAP_PHRASE = ("记住你的能力", "记住能力", "把能力记", "记下你的能力",
-                               "保存你的能力", "记住你能", "记住你都", "记下你的",
-                               "记一下你的能力", "记住自己的能", "记住你的真实能力")
-        _REMEMBER_VERBS = ("记住", "记下", "记一下", "记下来", "保存", "存一下", "记牢")
-        _CAP_NOUNS = ("能力", "能做什么", "功能", "你会", "你能", "本事", "技能",
-                      "工具", "模型", "会干")
-        _force_sys_info = False
-        _persist_cap = False
-        for msg in reversed(self.messages):
-            if msg.get("role") == "user":
-                last_text = msg.get("content", "")
-                if isinstance(last_text, str):
-                    if any(kw in last_text for kw in _SELF_CHECK_KW):
-                        _force_sys_info = True
-                    if any(kw in last_text for kw in _PERSIST_CAP_PHRASE):
-                        _persist_cap = True
-                    elif (any(v in last_text for v in _REMEMBER_VERBS)
-                          and any(n in last_text for n in _CAP_NOUNS)):
-                        _persist_cap = True
-                break
-        _force_sys_info = _force_sys_info or _persist_cap
+        # v4.322.0 P0-1：关键词表外移 agent_text.self_check_flags 并收紧
+        # （「检查一下这段代码」「你有什么建议」不再被当成能力自检劫持）。
+        last_text = next((m.get("content", "") for m in reversed(self.messages)
+                          if m.get("role") == "user"), "")
+        last_text = last_text if isinstance(last_text, str) else ""
+        _force_sys_info, _persist_cap = agent_text.self_check_flags(last_text)
         # v4.80b：分别取当前句与上一句用户原话；当前句用于路由判断，上一句仅作续接指令兜底
         _user_msgs = [m.get("content", "") for m in self.messages
                       if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -1392,7 +1371,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                 # v4.98 撒谎检测器：模型用文字"演"工具调用（伪造 [工具]/✅ 已保存/
                 # run_python( 等）却不真发 tool_call，这种内容不能当最终结果展示，
                 # 必须强制它真正调工具。
-                if content and agent_text._looks_like_fake_tool_call(content):
+                if content and agent_text._looks_like_fake_tool_call(content, *self._fake_ctx()):
                     self._fake_steps += 1
                     log.warning("Agent 检测到文字伪造工具调用（第 %d 次），强制真正执行",
                                 self._fake_steps)
@@ -1478,7 +1457,8 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         else:
             # 单轮步数耗尽：不硬停，把当前进度回写会话，并自动续跑（最多 AGENT_RESUME_ROUNDS 轮）
             self._sync_to_session(mw)
-            if self._resume_budget > 0:
+            # v4.322.0 P0-4：if → while，按 agent_resume_rounds 真续多轮（原来只续 1 轮）
+            while self._resume_budget > 0:
                 self._resume_budget -= 1
                 self._emit_status("⏳ 单轮步数已用尽，正在从断点自动续跑…")
                 # 续跑截断日志：每次触发记一条，便于跑几天观察频率以决定调参
@@ -1549,6 +1529,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                     if not self._tick_token_budget(resp):
                         self._mark_resumable("token_budget")  # v4.309 P1-3：保留断点可续
                         break
+                    # v4.322.0 P0-3：续跑轮补齐主循环护栏（步内超时 / 复读 / 追问）
+                    if self._resume_pre_guard(resp, _round_t0, MAX_DURATION):
+                        break
                     content = resp.get("content") or ""
                     asst = {"role": "assistant", "content": content}
                     # v4.168.2：续跑路径同样带上思考过程（否则第二轮 400，同上）
@@ -1570,9 +1553,19 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                         self._sync_to_session(mw)
                         # v4.108 H-05/M-15：续跑每步同样落盘快照 + 心跳
                         self._sync_agent_checkpoint(mw)
+                        # v4.322.0 P0-3：工具后超时 / 连续失败 / 核验停滞（同主循环）
+                        if self._resume_post_tool_guard(mw, _round_t0, MAX_DURATION, agent_loop):
+                            break
                     else:
+                        _fk = self._resume_fake_guard(content)  # v4.322.0 P0-3：伪造检测
+                        if _fk == "retry":
+                            continue
+                        if _fk == "stop":
+                            break
                         if content:
                             self.stream_commit.emit(content)
+                        if self._guard_blocked:  # v4.322.0 P0-3：同主循环，被拦后不再 nudge 空转
+                            break
                         # v4.60：续跑中也用空步计数，解耦 _any_tool_executed
                         self._idle_steps += 1
                         if self._idle_steps >= 2 and self._nudge_count < MAX_FORCE_RETRIES:
@@ -1600,7 +1593,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                         if self._tstate_resume_finish(rstep, self._max_resume_steps, _tracer, agent_loop): continue
                         break
                 else:
-                    # 续跑轮也耗尽：递归再续一轮（受 _resume_budget 限制）
+                    # 本续跑轮耗尽：还有配额就开下一轮（v4.322.0 P0-4；原注释写「递归再续」但从未实现）
+                    if self._resume_budget > 0:
+                        continue
                     log.warning("Agent 续跑截断：续跑轮也达到最大步数 %d，已暂停", self._max_resume_steps)
                     self._mark_resumable("resume_exhausted")
                     self.tool_log.emit({
@@ -1608,6 +1603,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                         "args": "",
                         "result": f"续跑轮也达到最大步数 {self._max_resume_steps}，已暂停（可点继续）",
                     })
+                break  # v4.322.0 P0-4：本轮 break（完成/停止/超时）或配额用尽 → 退出续跑
             else:
                 log.warning("Agent 步数截断：已达最大步数 %d，已停止（可点继续）", self._max_steps)
                 self._mark_resumable("max_steps")  # 步数耗尽可续
@@ -1904,6 +1900,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         if not tool_calls:
             return
         tool_calls = self._peel_schema_requests(tool_calls)
+        tool_calls = self._peel_bad_args(tool_calls)  # v4.323.0 P1-5：坏参数不执行，回执让模型重发
         if not tool_calls:
             return
         self._app_dir = APP_DIR  # v4.222：缓存，供 _handle_tool_result 绝对化交付物路径

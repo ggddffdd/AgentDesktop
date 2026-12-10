@@ -322,29 +322,121 @@ def _looks_like_question(text):
     markers = ("需要你", "请告诉", "请给", "请提供", "你的", "提供", "几个",
                "多少", "什么", "如何", "怎么", "告诉", "补充", "了解", "信息")
     return any(m in t for m in markers)
-def _looks_like_fake_tool_call(text):
-    """v4.98 撒谎检测器：模型不真发 tool_call，却用文字"演"工具调用
-        （伪造 [工具] run_python / ✅ 已保存:路径 / run_python( / 伪 tool_call JSON 等）。
-        在无 tool_calls 的纯文本响应里命中这些标记，即视为撒谎，不当最终结果展示。"""
+# v4.322.0 P0-2：伪造判据拆成两类（原先一视同仁，真写完文件说「✅ 已保存」也被当撒谎，
+# 正确答案被丢、生图/视频被逼着重跑扣费）。
+# ① 伪调用语法：真调用走 tool_calls 字段，不会出现在正文里 —— 出现即伪造，不看上下文。
+_FAKE_SYNTAX_MARKS = (
+    "[工具]", "[工具调用]", "run_python(", "run_python (",
+    "🔄 重新生成", "✏️ 改写问题",
+    '"name": "run_python"', '"name": "write_file"', '"name": "web_search"',
+    '"name": "image_gen"', '"name": "run_command"',
+)
+# ② 完成声明：只有本轮**没有**对应的真实成功执行时才算撒谎。
+_FAKE_CLAIM_RAN = ("工具调用：", "工具调用:", "调用了工具", "已调用工具")
+_FAKE_CLAIM_WROTE = (
+    "已保存:", "✅ 已保存", "已写入文件", "代码已保存", "文件已生成", "文件已创建",
+)
+# 能产生「已保存 / 已生成」这类副作用的工具（成功过其一才豁免②类写声明）
+_WRITE_LIKE_TOOLS = frozenset({
+    "write_file", "run_python", "run_command", "image_gen", "video_gen",
+    "chart_gen", "db_insert", "db_update", "db_delete", "create_skill",
+    "rag_index", "remember", "create_automation", "schedule",
+    "clipboard_write", "director_merge",
+})
+
+
+def fake_claim_context(succeeded_tools=(), deliverables=()):
+    """v4.322.0 P0-2：由本轮账本事实算伪造判据的豁免上下文（纯函数）。
+
+    返回 (ran_ok, wrote_ok)：
+      ran_ok   本轮至少一个工具真实成功，或已有交付物；
+      wrote_ok 本轮有写类工具真实成功，或已有交付物。
+    """
+    ok = [str(t) for t in (succeeded_tools or ()) if t]
+    has_deliv = bool(deliverables)
+    ran_ok = bool(ok) or has_deliv
+    wrote_ok = has_deliv or any(t in _WRITE_LIKE_TOOLS for t in ok)
+    return ran_ok, wrote_ok
+
+
+def _looks_like_fake_tool_call(text, ran_ok=False, wrote_ok=False):
+    """v4.98 撒谎检测器：模型不真发 tool_call，却用文字"演"工具调用。
+
+        v4.322.0 P0-2：ran_ok / wrote_ok 由 fake_claim_context 给出；
+        默认 False = 与 v4.98 行为逐字一致（旧调用方不受影响）。
+        """
     t = text or ""
     if not t:
         return False
-    markers = (
-        "[工具]", "[工具调用]", "run_python(", "run_python (",
-        "已保存:", "✅ 已保存", "🔄 重新生成", "✏️ 改写问题",
-        "工具调用：", "工具调用:", "调用了工具", "已调用工具",
-        "已写入文件", "代码已保存", "文件已生成", "文件已创建",
-        '"name": "run_python"', '"name": "write_file"', '"name": "web_search"',
-        '"name": "image_gen"', '"name": "run_command"',
-    )
-    if any(m in t for m in markers):
+    if any(m in t for m in _FAKE_SYNTAX_MARKS):
         return True
     # 伪 tool_call JSON 结构：含 "function" 且像工具调用
     low = t.lower()
     if '"function"' in low and ("run_python" in low or "write_file" in low
                                 or "web_search" in low or '"name"' in low):
         return True
+    if not ran_ok and any(m in t for m in _FAKE_CLAIM_RAN):
+        return True
+    if not wrote_ok and any(m in t for m in _FAKE_CLAIM_WROTE):
+        return True
     return False
+
+
+# ── v4.322.0 P0-1：自检 / 记能力判据（从 agent._run_inner 外移并收紧）──
+# 原表把「检查一下 / 测试一下 / 你有什么 / 需要修复」当自检词，
+# 「帮我检查一下这段代码」「你有什么建议」被劫持去跑 sys_info + 「禁止产出交付物」。
+# 强词：明确在问助手 / 工具本身，单独命中即算（长句且带外部对象时除外）。
+_SELF_CHECK_STRONG = (
+    "自检", "能力盘点", "能力报告", "你能做什么", "你的功能", "你的能力",
+    "功能清单", "工具自检", "工具能用吗", "工具正常吗", "搜索能用吗",
+    "搜索正常吗", "你有哪些工具", "你有什么功能", "你有什么能力",
+)
+# 弱词：日常也常用。必须「短句 + 指向助手自身 + 无外部对象」三条都满足。
+_SELF_CHECK_WEAK = (
+    "检查一下", "检测一下", "测试一下", "系统状态", "全貌", "全景报告",
+    "检查问题", "需要修复", "检查工具", "检测工具", "测试工具", "搜索功能",
+    "检查搜索",
+)
+_SELF_CHECK_WEAK_MAX_LEN = 20
+_SELF_TARGET = ("你", "工具", "系统", "自己", "搜索", "功能")
+_SELF_CHECK_OBJECT = (
+    "这段", "这个", "这份", "这篇", "这张", "代码", "文件", "文档", "报告",
+    "文章", "图片", "表格", "网页", "链接", "结果", "数据", "方案", "```",
+    "def ", "http", "\\", "/", ".py", ".md", ".doc", ".xls", ".ppt", ".pdf",
+    ".txt", "[文件", "[非图片文件", "[file",
+)
+_PERSIST_CAP_PHRASE = (
+    "记住你的能力", "记住能力", "把能力记", "记下你的能力", "保存你的能力",
+    "记住你能", "记住你都", "记下你的", "记一下你的能力", "记住自己的能",
+    "记住你的真实能力",
+)
+# 组合判据只认「记忆」动词（原表含「保存 / 存一下」：「你用工具保存一下这个文件」被误判）
+_REMEMBER_VERBS = ("记住", "记下", "记一下", "记下来", "记牢")
+_CAP_NOUNS = ("能力", "能做什么", "功能", "你会", "你能", "本事", "技能",
+              "工具", "模型", "会干")
+
+
+def self_check_flags(text):
+    """v4.322.0 P0-1：本轮是不是「自检 / 记住你的能力」请求（纯函数）。
+
+    返回 (force_sys_info, persist_cap)。force_sys_info 为真时 agent 首步
+    强制 sys_info（或 web_search）并注入「只准复述能力清单」指令，所以宁漏勿错。
+    """
+    s = text.strip() if isinstance(text, str) else ""
+    if not s:
+        return False, False
+    persist = any(p in s for p in _PERSIST_CAP_PHRASE) or (
+        any(v in s for v in _REMEMBER_VERBS)
+        and any(n in s for n in _CAP_NOUNS)
+        and ("你" in s or "自己" in s))
+    has_obj = any(o in s for o in _SELF_CHECK_OBJECT)
+    check = any(k in s for k in _SELF_CHECK_STRONG) and not (
+        has_obj and len(s) > _SELF_CHECK_WEAK_MAX_LEN)
+    if (not check and len(s) <= _SELF_CHECK_WEAK_MAX_LEN
+            and any(k in s for k in _SELF_CHECK_WEAK)):
+        check = (any(x in s for x in _SELF_TARGET)
+                 and not has_obj)
+    return (check or persist), persist
 # ---------- v4.159 组合式生成意图判据 ----------
 def _is_question(text):
     """非疑问句才视为下达生成指令。疑问句（含/结尾 吗/呢/怎么/为什么 等）一律不算。"""

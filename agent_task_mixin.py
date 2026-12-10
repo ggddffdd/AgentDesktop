@@ -37,7 +37,7 @@ import tool_contract  # v4.258.0（P1-6）：成败判定归一到单一真源�
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.321.0"
+VERSION = "v4.323.0"
 
 
 class AgentTaskMixin(object):
@@ -107,6 +107,11 @@ class AgentTaskMixin(object):
         """
         try:
             _t = self._last_user_text()
+            try:  # v4.323.0 P1-12：remember 准入要比对本轮用户原话
+                import memory_gate as _mg
+                _mg.note_user_turn(_t)
+            except Exception:
+                pass
             self._tstate = task_state.TaskState(
                 _t, [n for n, _w in task_state.required_from_text(_t)],
                 # v4.289.5：第二类硬要求——用户显式要求产出文件（不点名工具）。

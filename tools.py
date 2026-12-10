@@ -744,7 +744,10 @@ def _h_analyze_image(cfg, app_dir, args, progress=None):
 
 @register_tool("remember", dangerous=True)
 def _h_remember(cfg, app_dir, args, progress=None):
-    return (tool_remember(cfg, app_dir, args), [], None)
+    # v4.323.0 P1-12：成败由准入结果显式给出（进待确认区 = 没写入 = ok False）
+    _ok, _msg = _remember_gated(args)
+    return ToolResult(ok=_ok, msg=_msg, verified=True,
+                      error_code=None if _ok else "MEMORY_NOT_ADMITTED")
 
 @register_tool("search_memory")
 def _h_search_memory(cfg, app_dir, args, progress=None):
@@ -977,6 +980,21 @@ def _is_transient_error(e):
     return type(e).__name__ in _TRANSIENT_NAMES
 
 
+def _retry_safe(name):
+    """v4.323.0 P1-7：这个工具遇到瞬断时能不能自动重放。
+
+    上面「异常意味着远端未提交，重放安全」的前提对**读超时**不成立：请求可能
+    已经到达服务端并执行完，只是回包没收到 —— send_email / webhook / image_gen /
+    video_gen（计费）/ MCP 重放一次就是发两封、扣两次费。所以只有 RiskClass.READ
+    的工具才自动重放；有副作用的只跑一次，并在回执里提醒先核实再重试。
+    分类失败按「不安全」处理（fail-closed）。
+    """
+    try:
+        return classify(name) == RiskClass.READ
+    except Exception:
+        return False
+
+
 def _exec_handler_with_retry(fn, name, args, stop_event=None, should_stop=None,
                              max_attempts=3, base_backoff=1.0):
     """对 handler 调用做有界瞬断重试，返回 (result, err, attempts)。
@@ -1042,6 +1060,13 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
         log.warning("工具 %s 不在执行端白名单内，已拒绝（M-04）", name)
         return _reject(f"工具 {name} 不在本角色可用工具列表内，已拒绝执行。"
                        "请只使用角色卡声明的工具。")
+    # v4.323.0 P1-5：参数解析失败的调用一律不执行（ui 侧已换成带错误说明的哨兵 JSON），
+    # 放在权限闸门之前 —— 军团 / 子代理等不经 agent._peel_bad_args 的路径也拦得住。
+    from tool_contract import bad_args_error as _bad_args_error, bad_args_receipt as _bad_receipt
+    _bad = _bad_args_error(args)
+    if _bad:
+        log.warning("工具 %s 参数解析失败，拒绝执行：%s", name, _bad)
+        return _reject(_bad_receipt(name, _bad))
     # P1 #4（v4.219）：exec_tool 成为不可绕过的最终权限闸门。
     # 未携带合法权限决策时，写入/执行/外发/桌面控制类操作一律拒绝。
     _gate_ok, _gate_msg = _permission_gate(name, args, perm_ctx)
@@ -1085,7 +1110,9 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
                 _hk["should_stop"] = should_stop
             _r, _exec_err, _attempts = _exec_handler_with_retry(
                 lambda: _entry["handler"](cfg, app_dir, args, **_hk),
-                name, args, stop_event=stop_event, should_stop=should_stop)
+                name, args, stop_event=stop_event, should_stop=should_stop,
+                # v4.323.0 P1-7：只有只读工具自动重放（有副作用的读超时时可能已执行）
+                max_attempts=(3 if _retry_safe(name) else 1))
             if _exec_err is not None:
                 # 瞬断重试用尽或确定性错误：走与原异常分支完全一致的失败处理
                 log.warning("工具 %s 执行异常: %s", name, _exec_err)
@@ -1103,6 +1130,9 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
                 if _attempts > 1:
                     # 已自动重试仍失败 → 明确告知模型「无需手动重试」，避免白烧一轮
                     _retry_note = f"\n[已自动重试 {_attempts - 1} 次仍失败，无需手动重试]"
+                elif _is_transient_error(_exec_err) and not _retry_safe(name):
+                    _retry_note = ("\n[网络中断。该工具有副作用，所以没有自动重试；请求可能已在服务端"
+                                   "执行，重试前先核实结果（如查收件箱 / 产物目录），避免重复执行]")
                 _trace_fetch(name, args, f"工具执行异常：{_exec_err}", ok=False)
                 return _reject(f"工具执行异常：{_exec_err}{_retry_note}")
             # 注意：此处**不**对 _r is None 单独 reject。handler（含 app_kill 等）
@@ -3834,9 +3864,38 @@ def card_html(name, args_str, result=None):
 
 
 def tool_remember(cfg, app_dir, args, progress=None):
-    """将一条用户长期信息写入跨对话记忆库（memory_store）。"""
+    """将一条用户长期信息写入跨对话记忆库（memory_store）。返回给模型的文本。"""
+    return _remember_gated(args)[1]
+
+
+def _remember_gated(args):
+    """v4.323.0 P1-12：先过记忆准入关（memory_gate.admit_remember）再落库。
+
+    原实现直接 append_memory，整条绕过 v4.196 的准入关：模型自主调用、
+    网页注入诱导的调用都直接进长期记忆。返回 (ok, msg)：
+      · admit   → 落库，ok 取决于落库结果；
+      · 其余    → 落待确认区（等用户在记忆面板点头），ok=False，明说「未写入」。
+    """
     fact = (args or {}).get("fact", "") if isinstance(args, dict) else str(args or "")
-    return append_memory(fact)
+    try:
+        import memory_gate as _mg
+        v = _mg.admit_remember(fact)
+    except Exception as e:
+        v = {"decision": "pending", "reason": f"准入判定异常：{e}", "fact": str(fact or "")}
+    if v.get("decision") == "admit":
+        res = append_memory(v.get("fact", ""), source=v.get("source"),
+                            confidence=v.get("confidence"),
+                            verified=bool(v.get("verified")))
+        ok = isinstance(res, str) and ("失败" not in res) and ("未写入" not in res)
+        return ok, res
+    try:
+        from memory_store import append_pending as _append_pending
+        _append_pending(v)
+        where = "已放入待确认区，需要你在记忆面板确认"
+    except Exception as e:
+        log.warning("写入待确认区失败: %s", e)
+        where = "待确认区也没写进去"
+    return False, f"未写入长期记忆（{where}）：{v.get('reason') or '未通过准入'}"
 
 
 def tool_sys_info(cfg, app_dir, _progress=None):

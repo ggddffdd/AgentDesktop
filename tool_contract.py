@@ -237,6 +237,65 @@ def _outcome_write_file(msg, args) -> Optional[bool]:
 register_outcome("write_file", _outcome_write_file)
 
 
+# ============================================================
+# v4.323.0 P1-5：工具参数 JSON 坏了不再静默改成 {}
+# ============================================================
+# 原口径：ui._agent_call 解析失败 → args = {} → 历史里也写成 "{}" → 执行层拿空参数
+# 真去执行（或弹一个看不懂的确认框），模型永远不知道自己传错了。最常见的成因是
+# 输出被长度上限截断，write_file 的 content 写到一半。
+# 新口径：换成**带错误说明的合法 JSON 哨兵**（历史里保得住、下轮 API 不 400），
+# 执行层（agent._peel_bad_args + exec_tool）认出哨兵后不执行，回执让模型重发。
+BAD_ARGS_KEY = "__args_error__"
+BAD_ARGS_RAW = "__args_raw_head__"
+
+
+def normalize_tool_call_args(raw, finish_reason=None):
+    """把流式累积出来的 arguments 串归一成「一定是合法 JSON 对象」的字符串。
+
+    · 空串 / None → "{}"（无参工具的正常形态，与旧行为一致）
+    · 合法 JSON 对象 → 原样重新序列化
+    · 解析失败 / 不是对象 → 哨兵 {BAD_ARGS_KEY: 原因, BAD_ARGS_RAW: 原文前 300 字}
+    finish_reason == "length" 时在原因里注明「被长度上限截断」。
+    """
+    import json as _json
+    s = raw if isinstance(raw, str) else ("" if raw is None else str(raw))
+    if not s.strip():
+        return "{}"
+    why = None
+    try:
+        obj = _json.loads(s)
+    except Exception as e:
+        obj = None
+        why = "参数 JSON 不完整或格式错误（%s）" % str(e)[:80]
+    if why is None and not isinstance(obj, dict):
+        why = "参数必须是 JSON 对象，收到的是 %s" % type(obj).__name__
+    if why is None:
+        return _json.dumps(obj, ensure_ascii=False)
+    if finish_reason == "length":
+        why += "；模型输出达到长度上限被截断"
+    return _json.dumps({BAD_ARGS_KEY: why, BAD_ARGS_RAW: s[:300]}, ensure_ascii=False)
+
+
+def bad_args_error(args):
+    """参数是哨兵 → 返回原因串；否则 None。接受 dict 或 JSON 串。"""
+    a = args
+    if isinstance(a, str):
+        try:
+            import json as _json
+            a = _json.loads(a or "{}")
+        except Exception:
+            return "参数 JSON 不完整或格式错误"
+    if isinstance(a, dict) and BAD_ARGS_KEY in a:
+        return str(a.get(BAD_ARGS_KEY) or "参数解析失败")
+    return None
+
+
+def bad_args_receipt(name, err):
+    """给模型的失败回执（含「参数解析失败」—— agent._FAIL_MARKERS 据此计连续失败）。"""
+    return ("参数解析失败，未执行 %s：%s。请重新发起这次调用，给出完整、合法的 JSON 参数；"
+            "内容很长时拆成几次调用（例如分段写文件），不要假装已经执行。" % (name or "该工具", err))
+
+
 # v4.318.0：纯查询工具的结局契约（根治「完整返回却被判失败」）。
 # 真实信号是结构性的，不看文案：exec_tool 中 handler 抛异常会走 _reject
 # （ToolResult.fail），根本进不到 from_legacy 的契约判定；能带 3-tuple 走到

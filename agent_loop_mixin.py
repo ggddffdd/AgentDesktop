@@ -29,7 +29,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.321.0"
+VERSION = "v4.323.0"
 
 
 class AgentLoopMixin(object):
@@ -167,6 +167,163 @@ class AgentLoopMixin(object):
         except Exception as e:
             log.warning("四阶段循环小结失败（已忽略）: %s", e)
             return False
+
+    # --------------------------------------------------------
+    # 6) v4.322.0 P0-3：续跑轮护栏（与主循环同口径）
+    # --------------------------------------------------------
+    # 续跑循环是 _run_inner 里手抄的第二份循环，原先只有超时 / token 熔断 / nudge，
+    # 缺复读、追问、伪造、连续失败、核验停滞、工具后超时 —— 长任务后半段护栏全空。
+    # 阈值与主循环局部常量一致（MAX_QUESTION_STEPS / MAX_FAIL_STEPS /
+    # MAX_FAKE_RETRIES / MAX_VERIFY_STALL_STEPS）。判定仍调 agent_text 纯函数，
+    # 本节只做副作用。所有方法 fail-open：异常 → 不介入。
+    _RS_MAX_QUESTION = 3
+    _RS_MAX_FAIL = 3
+    _RS_MAX_FAKE = 3
+    _RS_MAX_VERIFY_STALL = 8
+
+    def _fake_ctx(self):
+        """伪造判据的豁免上下文 (ran_ok, wrote_ok)，来自账本事实（P0-2）。"""
+        import agent_text as _at
+        try:
+            _ts = getattr(self, "_tstate", None)
+            ok_tools = list(getattr(_ts, "succeeded_tools", None) or ())
+        except Exception:
+            ok_tools = []
+        return _at.fake_claim_context(ok_tools, getattr(self, "_deliverables", None))
+
+    def _resume_round_timeout(self, round_t0, max_duration, reason):
+        """续跑轮超时：发提示 + 标可续并返回 True。"""
+        import time as _time
+        _el = _time.time() - round_t0
+        if _el <= max_duration:
+            return False
+        self._emit_status(f"⏰ 续跑轮超时（{int(_el)}s），已自动停止。")
+        self.stream_commit.emit(f"\n\n⏰ 续跑轮执行超时（{int(_el)}秒），已自动停止。")
+        self._stop_toast(f"续跑轮执行超时（{int(_el)}秒），已自动停止。", "warn")
+        self._mark_resumable(reason)
+        return True
+
+    def _resume_pre_guard(self, resp, round_t0, max_duration):
+        """续跑轮：模型返回后、写入 messages 前。返回 True = 调用方 break。"""
+        try:
+            if self._resume_round_timeout(round_t0, max_duration, "timeout"):
+                return True
+            import agent_text as _at
+            content = resp.get("content") or ""
+            _sig = (content, tuple(
+                (tc.get("function", {}).get("name", ""),
+                 str(tc.get("function", {}).get("arguments", ""))[:200])
+                for tc in (resp.get("tool_calls") or [])))
+            if _sig == getattr(self, "_last_step_sig", None):
+                self._repeat_steps = getattr(self, "_repeat_steps", 0) + 1
+            else:
+                self._repeat_steps = 0
+            self._last_step_sig = _sig
+            if self._repeat_steps >= 2:
+                self._note_exit("repeat_converged")
+                self._emit_status("⚠️ 续跑中检测到重复输出（模型原地打转），已强制收敛…")
+                self.stream_commit.emit(
+                    "\n\n⚠️ 续跑中刚才的内容和工具调用重复出现，已停止循环。")
+                self._force_next = False
+                self._force_retries = 0
+                return True
+            if content and _at._looks_like_question(content):
+                self._question_steps = getattr(self, "_question_steps", 0) + 1
+            else:
+                self._question_steps = 0
+            if self._question_steps >= self._RS_MAX_QUESTION:
+                self._note_exit("question_stopped")
+                if content:
+                    self.stream_commit.emit(content)
+                self.stream_commit.emit(
+                    "\n\n⚠️ 续跑中连续多次只追问、未推进任务，已自动停止。"
+                    "请补充关键信息后重新发送。")
+                self._emit_status("⚠️ 追问过多，已自动停止")
+                return True
+        except Exception as e:
+            log.warning("续跑前置护栏异常（已忽略）: %s", e)
+        return False
+
+    def _resume_post_tool_guard(self, mw, round_t0, max_duration, agent_loop):
+        """续跑轮：一批工具执行并落盘之后。返回 True = 调用方 break。"""
+        try:
+            if self._resume_round_timeout(round_t0, max_duration, "tool_timeout"):
+                return True
+            if self._step_tools_all_failed():
+                self._fail_steps = getattr(self, "_fail_steps", 0) + 1
+            else:
+                self._fail_steps = 0
+            if self._fail_steps >= self._RS_MAX_FAIL:
+                self._note_exit("tool_fail")
+                if getattr(self, "_last_fail_backend_down", False):
+                    self._emit_status("⏹ 搜索/网页资料源一直连不上，已停止空转。")
+                    self.stream_commit.emit(
+                        "\n\n⏹ 续跑中搜索或网页资料源连续多次连不上，已停止空转。"
+                        "已完成的部分都保留了，网络恢复后可以点「继续」。")
+                    self._mark_resumable("tool_backend_down")
+                else:
+                    self._emit_status("⏹ 工具连续失败，已自动停止。请检查路径/命令。")
+                    self.stream_commit.emit(
+                        "\n\n⏹ 续跑中工具连续多次执行失败，已自动停止以避免空转。"
+                        "已完成的部分都保留了，可以点「继续」。")
+                    self._mark_resumable("tool_fail")
+                self._sync_to_session(mw)
+                return True
+            # 核验停滞：与主循环同一判据（只比「未满足」项；核验通过但回执不变也算空转）
+            import agent_text as _at
+            self._loop_verify(agent_loop)
+            _lp = getattr(self, "_loop", None)
+            _v = ""
+            if (_lp is not None and getattr(_lp, "verification", None)
+                    and not getattr(_lp, "verified", False)):
+                _v = repr([str(x) for x in _lp.verification
+                           if str(x).startswith("未满足")])
+            _np = ("" if _v else _at.verified_no_progress_sig(
+                self.messages, bool(getattr(_lp, "verified", False))))
+            _v = _v or _np
+            if _v and _v != "[]" and _v == getattr(self, "_last_verify_sig", ""):
+                self._verify_stall_steps = getattr(self, "_verify_stall_steps", 0) + 1
+            else:
+                self._verify_stall_steps = 0
+            self._last_verify_sig = _v
+            _limit = _at.MAX_NO_PROGRESS_STEPS if _np else self._RS_MAX_VERIFY_STALL
+            if self._verify_stall_check(_lp, self._verify_stall_steps, _limit):
+                self._sync_to_session(mw)
+                return True
+        except Exception as e:
+            log.warning("续跑工具后护栏异常（已忽略）: %s", e)
+        return False
+
+    def _resume_fake_guard(self, content):
+        """续跑轮纯文本分支：文字伪造工具调用。
+
+        返回 "retry"（已注入纠正，调用方 continue）/ "stop"（调用方 break）/
+        ""（不是伪造，照旧走）。
+        """
+        try:
+            import agent_text as _at
+            if not content or not _at._looks_like_fake_tool_call(
+                    content, *self._fake_ctx()):
+                return ""
+            self._fake_steps = getattr(self, "_fake_steps", 0) + 1
+            self._emit_status(
+                f"⚠ 续跑中检测到伪造工具调用（第 {self._fake_steps}/{self._RS_MAX_FAKE} 次），"
+                "正在强制真正执行…")
+            self._force_next = True
+            if self._fake_steps >= self._RS_MAX_FAKE:
+                self._note_exit("fake_tool_stopped")
+                self.stream_commit.emit(
+                    "\n\n⚠️ 续跑中 Agent 多次用文字伪造工具调用（声称已执行实际却没有），"
+                    "已停止。请明确下达具体操作后重试。")
+                return "stop"
+            self.messages.append({"role": "user",
+                                  "content": self._AGENT_FAKE_TOOL_INSTR,
+                                  "_internal": True})
+            self._idle_steps = 0
+            return "retry"
+        except Exception as e:
+            log.warning("续跑伪造检测异常（已忽略）: %s", e)
+            return ""
 
     def _loop_state_dict(self):
         """LoopState 的可序列化快照（轨迹/日志用）；无状态返回 {}。"""

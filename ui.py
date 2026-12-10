@@ -8794,6 +8794,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         tool_acc = {}  # index -> {"id", "function": {"name", "arguments"}}
         _usage = {}
 
+        _stream_meta = {}  # v4.323.0 P1-5：finish_reason（length = 被长度上限截断）
         def _stream_once(_body, strict=False):
             """发一次流式请求，返回 (content, tool_acc, usage)；失败时向外抛异常。
 
@@ -8811,13 +8812,15 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             _acc = {}
             _u = {}
             _finished = False
+            _stream_meta.clear()  # v4.323.0 P1-5：本次流的收尾原因
             with urllib_req.urlopen(_req, timeout=90) as resp:
                 buf = ""
                 for raw in resp:
                     buf += raw.decode("utf-8", "ignore")
                     # v4.58：防 SSE 缓冲区无限膨胀（代理乱码/网络异常时）
+                    # v4.323.0 P1-5：原来 break 后当正常结束返回半截内容，改为报错
                     if len(buf) > 1_000_000:
-                        break
+                        raise RuntimeError("流式响应异常：1MB 内没有换行，已中止（不当作正常结束）")
                     while "\n" in buf:
                         line, buf = buf.split("\n", 1)
                         line = line.strip()
@@ -8838,6 +8841,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                         # v4.128：记录是否正常收尾（用于流中断判定）
                         if choice.get("finish_reason"):
                             _finished = True
+                            _stream_meta["finish_reason"] = choice.get("finish_reason")
                         delta = choice.get("delta") or {}
                         if delta.get("content") is not None:
                             _content += delta["content"]
@@ -8993,21 +8997,22 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     pass
             break
 
+        # v4.323.0 P1-5：坏参数不再静默改成 {}——换成带错误说明的合法 JSON，执行层拦下让模型重发
+        from tool_contract import normalize_tool_call_args as _norm_args
         tool_calls = []
         for idx in sorted(tool_acc):
             t = tool_acc[idx]
-            try:
-                args = json.loads(t["function"]["arguments"] or "{}")
-            except Exception:
-                args = {}
             tool_calls.append({
                 "id": t.get("id") or f"call_{idx}",
                 "type": "function",
                 "function": {
                     "name": t["function"]["name"],
-                    "arguments": json.dumps(args, ensure_ascii=False),
+                    "arguments": _norm_args(t["function"]["arguments"],
+                                            _stream_meta.get("finish_reason")),
                 },
             })
+        if _stream_meta.get("finish_reason") == "length" and not tool_calls:
+            full_content += "\n\n（⚠️ 输出达到模型长度上限被截断，以上内容可能不完整）"
         # v4.102 fix12：token 用量回传，供 agent.py 做预算熔断统计。
         # API 未返回 usage 时用字符数**保守估算**（宁可高估，防烧钱）：
         # 中文约 1.5 字符/token、英文约 4 字符/token，统一按 2 字符/token 估。
