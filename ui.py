@@ -4615,6 +4615,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if s.startswith("reveal:"):
             self._open_artifact(urllib.parse.unquote(s[len("reveal:"):]), reveal=True)
             return
+        if s.startswith("restore:"):  # v4.332.0：文件芯片「恢复上一版」
+            self._restore_artifact(urllib.parse.unquote(s[len("restore:"):]))
+            return
         QDesktopServices.openUrl(QUrl(s) if isinstance(s, str) else url)
 
     def _regen_message(self, idx):

@@ -226,6 +226,7 @@ test_unified_intent_225.py
 test_untrusted_boundary_222.py
 test_untrusted_hardening_227.py
 test_ux_checklist_331.py
+test_ux_restore_332.py
 test_ux_write_preview_330.py
 test_v4102_1021_twin_bg.py
 test_v4102_image_compress.py

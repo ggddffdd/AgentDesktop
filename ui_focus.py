@@ -234,6 +234,8 @@ def extract_artifact_paths(name, args, result):
     for blob in blob_parts:
         for match in _PATH_RE.finditer(blob):
             path = match.group("p").rstrip(".,;，。)")
+            if ".write_backups" in path:   # v4.330 回执里的备份路径不是产物
+                continue
             if path and path not in found:
                 found.append(path)
             if len(found) >= 4:
@@ -241,8 +243,11 @@ def extract_artifact_paths(name, args, result):
     return found
 
 
-def chip_html(paths):
-    """聊天气泡末尾的「打开 / 在文件夹显示」。href 走 app://，由聊天页拦截。"""
+def chip_html(paths, restorable=None):
+    """聊天气泡末尾的「打开 / 在文件夹显示」。href 走 app://，由聊天页拦截。
+
+    v4.332.0：restorable(path)->bool 为真时再加「恢复上一版」（有写前备份才显示）。
+    """
     items = [p for p in (paths or []) if p]
     if not items:
         return ""
@@ -257,6 +262,12 @@ def chip_html(paths):
             '<a href="app://openfile/%s">打开 %s</a>'
             '<a href="app://reveal/%s">在文件夹显示</a>' % (enc, safe, enc)
         )
+        try:
+            _can = bool(restorable(path)) if restorable is not None else False
+        except Exception:
+            _can = False
+        if _can:
+            parts.append('<a href="app://restore/%s">恢复上一版</a>' % enc)
     parts.append("</div>")
     return "".join(parts)
 

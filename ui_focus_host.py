@@ -222,7 +222,7 @@ class FocusChromeMixin:
         key = str(rel)
         if key in seen:
             return
-        html = ui_focus.chip_html([key])
+        html = ui_focus.chip_html([key], restorable=self._artifact_restorable)
         if not html:
             return
         seen.add(key)
@@ -230,6 +230,44 @@ class FocusChromeMixin:
             self.chat_view.append(html)
         except Exception:
             seen.discard(key)
+
+    # v4.332.0：文件芯片「恢复上一版」（用 v4.330 的写前备份）
+    def _artifact_restorable(self, rel):
+        try:
+            import tools as _tools
+            path = ui_focus.resolve_artifact(rel, self._artifact_roots())
+            return bool(path) and bool(_tools.latest_backup(path))
+        except Exception:
+            return False
+
+    def _restore_artifact(self, rel):
+        if getattr(self, "_busy", False):
+            toast("任务还在进行，等它结束再恢复", kind="warn")
+            return False
+        import tools as _tools
+        path = ui_focus.resolve_artifact(rel, self._artifact_roots())
+        preview = _tools.restore_preview(path) if path else ""
+        if not preview:
+            toast("没有找到这个文件的备份", kind="warn")
+            return False
+        from ui_widgets import ConfirmDialog
+        dlg = ConfirmDialog(self)
+        title = "恢复上一版：%s" % os.path.basename(path)
+        dlg.set_batch(title, [(title, preview)])
+        _trust = getattr(dlg, "_trust", None)
+        if _trust is not None:   # 这一步跟「少问」无关，不显示那个勾选
+            _trust.setChecked(False)
+            _trust.setVisible(False)
+        dlg.exec()
+        if not dlg.result():
+            return False
+        ok, msg = _tools.restore_backup(path)
+        toast(msg, kind="success" if ok else "error")
+        try:
+            self.status_label.setText(msg)
+        except Exception:
+            pass
+        return ok
 
     def _artifact_roots(self):
         roots = []

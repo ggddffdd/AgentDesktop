@@ -371,7 +371,8 @@ class TaskContainerMixin:
             name = m.get("name", "")
             result = m.get("result", "")
             chips = ui_focus.chip_html(ui_focus.extract_artifact_paths(
-                name, m.get("args", ""), result))
+                name, m.get("args", ""), result),
+                restorable=getattr(self, "_artifact_restorable", None))
             import os
             if name == "image_gen" and re.search(r"\.(png|jpe?g|webp|gif)$", result, re.I):
                 from config import APP_DIR

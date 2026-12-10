@@ -2266,14 +2266,16 @@ def _backup_before_overwrite(p):
         bdir = os.path.join(WORKSPACE_DIR, WRITE_BACKUP_DIRNAME)
         os.makedirs(bdir, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        dst = os.path.join(bdir, "%s_%s" % (stamp, os.path.basename(p)))
+        # v4.332.0：文件名带原路径标记，「恢复上一版」靠它找回同一个文件的备份
+        dst = os.path.join(bdir, "%s_%s_%s" % (stamp, _backup_tag(p), os.path.basename(p)))
         shutil.copyfile(p, dst)
         try:
             shutil.copystat(p, dst)   # 修改时间等元数据，拷不过去不影响备份本身
         except OSError:
             pass
         try:
-            olds = sorted(os.path.join(bdir, x) for x in os.listdir(bdir))
+            olds = sorted(os.path.join(bdir, x) for x in os.listdir(bdir)
+                          if x[:1].isdigit())   # 只清时间戳开头的备份，别的文件不动
             for x in olds[:-WRITE_BACKUP_KEEP]:
                 try:
                     os.remove(x)
@@ -2285,6 +2287,126 @@ def _backup_before_overwrite(p):
     except Exception as e:
         log.warning("写入前备份失败 %s: %s", p, e)
         return "", "原文件备份失败：%s" % e
+
+
+# ============================================================
+# v4.332.0：一键「恢复上一版」（使用体验缺口 · 撤销）
+# ============================================================
+# v4.330 只做了覆盖前备份，撤销要靠对模型说一句。这里给界面一个直接入口：
+# 文件芯片上的「恢复上一版」→ 确认框看差异 → 用最近一份备份覆盖回去。
+# 恢复前先把当前内容也备份，所以再点一次就能撤回这次恢复。
+def _backup_tag(p):
+    """原文件绝对路径的短标记（Windows 下大小写不敏感）。"""
+    import hashlib
+    key = os.path.normcase(os.path.abspath(str(p or "")))
+    return hashlib.sha1(key.encode("utf-8", "replace")).hexdigest()[:10]
+
+
+def _backup_dir():
+    return os.path.join(WORKSPACE_DIR, WRITE_BACKUP_DIRNAME)
+
+
+def _in_backup_dir(p):
+    return _within_roots(p, [_backup_dir()]) is not None
+
+
+def _resolve_ws_path(path):
+    return os.path.abspath(os.path.join(WORKSPACE_DIR, str(path or "")))
+
+
+def latest_backup(path):
+    """path 最近一份写前备份的完整路径；没有返回 ""。
+
+    只认 v4.332 起带路径标记的备份（v4.330 的旧备份没有标记，按文件名猜会认错同名文件）。
+    """
+    try:
+        if not path:
+            return ""
+        bdir = _backup_dir()
+        if not os.path.isdir(bdir):
+            return ""
+        tag = "_%s_" % _backup_tag(_resolve_ws_path(path))
+        names = sorted(x for x in os.listdir(bdir) if x[:1].isdigit() and tag in x)
+        for x in reversed(names):
+            fp = os.path.join(bdir, x)
+            if os.path.isfile(fp):
+                return fp
+    except Exception:
+        pass
+    return ""
+
+
+def _backup_time_label(bk):
+    name = os.path.basename(str(bk or ""))
+    try:
+        return datetime.strptime(name[:15], "%Y%m%d_%H%M%S").strftime("%m-%d %H:%M:%S")
+    except Exception:
+        return name[:15]
+
+
+def restore_preview(path):
+    """「恢复上一版」确认框正文；没有备份返回 ""。绝不抛异常。"""
+    try:
+        bk = latest_backup(path)
+        if not bk:
+            return ""
+        head = ("把这个文件恢复成 %s 那次写入之前的样子。当前内容会先备份，"
+                "恢复后再点一次「恢复上一版」可以撤回。" % _backup_time_label(bk))
+        old, st = _wp_read_old(bk)
+        if st == "ok":
+            return head + "\n\n" + write_file_preview(path, old)
+        return (head + "\n\n路径：%s\n备份不是文本或太大，无法比较差异；会按原样拷回 %d 字节。"
+                % (path, os.path.getsize(bk)))
+    except Exception as e:
+        log.warning("恢复预览生成失败: %s", e)
+        return ""
+
+
+def restore_backup(path):
+    """用最近一份备份覆盖回 path。返回 (ok, 说明)。
+
+    与 write_file 同一套边界：只限工作区、受保护文件不碰、备份目录本身不碰。
+    恢复前先备份当前内容；这一步失败就不恢复（否则当前内容就真没了）。
+    """
+    try:
+        if not path:
+            return False, "未提供路径"
+        p = _resolve_ws_path(path)
+        if _within_roots(p, _tool_roots(APP_DIR)) is None:
+            return False, "拒绝：只能恢复工作区里的文件"
+        import p1_guard_304 as _g304
+        if _g304.is_protected_runtime_path(p, WORKSPACE_DIR) or _is_sensitive_file(p):
+            return False, "拒绝：受保护文件（配置 / 会话 / 记忆 / 密钥）不能这样恢复"
+        if _in_backup_dir(p):
+            return False, "拒绝：不能恢复备份目录里的文件"
+        if os.path.isdir(p):
+            return False, "目标是文件夹，不能恢复"
+        bk = latest_backup(p)
+        if not bk:
+            return False, "没有找到 %s 的备份" % os.path.basename(p)
+        import uuid as _uuid
+        tmp = p + ".restore.%s" % _uuid.uuid4().hex[:8]
+        try:
+            shutil.copyfile(bk, tmp)
+            cur_bk, cur_err = _backup_before_overwrite(p)
+            if cur_err:
+                os.remove(tmp)
+                return False, "没有恢复：%s（当前内容要先备份才能恢复）" % cur_err
+            os.replace(tmp, p)
+        except Exception:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            raise
+        msg = "已把 %s 恢复成 %s 写入前的版本" % (os.path.basename(p), _backup_time_label(bk))
+        if cur_bk:
+            msg += "；恢复前的内容也备份了，再点一次「恢复上一版」可以撤回"
+        return True, msg
+    except Exception as e:
+        log.warning("恢复备份失败 %s: %s", path, e)
+        return False, "恢复失败：%s" % e
 
 
 def tool_write_file(app_dir, path, content):
@@ -2301,6 +2423,8 @@ def tool_write_file(app_dir, path, content):
     import p1_guard_304 as _g304
     if _g304.is_protected_runtime_path(p, WORKSPACE_DIR):
         return "拒绝：目标是运行时受保护文件（配置/会话/记忆/任务/数据库），禁止写入。"
+    if _in_backup_dir(p):   # v4.332.0：备份只能经「恢复上一版」用，不让模型改写
+        return "拒绝：.write_backups 是写文件前的自动备份，不能直接写入。"
     try:
         d = os.path.dirname(p)
         if d:
