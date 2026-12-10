@@ -52,7 +52,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.325.0"
+VERSION = "v4.326.0"
 
 # ============================================================
 # 字段分级

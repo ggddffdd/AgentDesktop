@@ -236,6 +236,25 @@ def _register_extension_tools():
 _register_extension_tools()
 
 
+# v4.326.0：browser_read 的成败改由工具自己给出。tool_browser_read 仍返回三元组
+# （tests/test_browser_control.py E4 钉着形态），这里只在注册表层包一层：
+# 它唯一的成功出口以固定模板头「已读取网页文本」开头（之后才接网页正文），
+# 其余出口都以「失败：」开头 —— 看的是走了哪条分支，不看正文里有什么字。
+_BROWSER_READ_OK_HEAD = "已读取网页文本"
+
+
+def _h_browser_read(cfg, app_dir, args, progress=None):
+    import browser_control_tools as _bct
+    _r = _bct.tool_browser_read(cfg, app_dir, args)
+    _msg = _r[0] if isinstance(_r, tuple) and _r else ("" if _r is None else str(_r))
+    _ok = isinstance(_msg, str) and _msg.startswith(_BROWSER_READ_OK_HEAD)
+    return _read_like_result(_msg, _ok, "BROWSER_READ_FAILED")
+
+
+if "browser_read" in TOOL_REGISTRY:   # 扩展表加载失败时不凭空注册
+    TOOL_REGISTRY["browser_read"] = {"handler": _h_browser_read, "dangerous": True}
+
+
 # ============ v4.50 权限：风险分类（已迁移到 risk.py，借鉴 andrewyng/openworker）============
 # 等级 / 风险档定义见 risk.py（RiskClass + RISK_MAP + classify + tier_of + grouped_tools）。
 # 这里仅做向后兼容再导出，避免散落各处的 tools.tier_of / tools.TOOL_TIER 引用失效。
@@ -298,6 +317,11 @@ def _h_read_file(cfg, app_dir, args, progress=None):
 # ---- 军团调度三件套 v4.122：项目经理的「眼睛」----
 # 数据来自 legion 模块内的运行时状态仓（执行器边跑边写），不落 legion.json。
 _LEGION_NO_RUN = "当前没有军团执行记录（这三个工具只在「⚔️ Agent 军团」运行时有数据）。"
+# v4.326.0：legion_* 的成败改由 handler 按分支显式给出（_read_like_result）。
+# 成员产出 / 执行日志 / 任务板正文里「失败」「错误」是家常便饭 —— 任务板每次都会
+# 附一行「error 失败」的状态说明，旧口径下**每一次**成功读任务板都被判成调用失败。
+# 口径：拿不到数据（没在跑 / 没产出 / 没匹配 / 参数不合法 / 上报被拒）= 失败；
+# 查到了东西，或如实查到「没有」（没抓取记录、资产库为空、任务板为空）= 成功。
 
 
 def _legion_run_safe(run_id=None):
@@ -314,12 +338,12 @@ def _legion_run_safe(run_id=None):
 def _h_legion_list_outputs(cfg, app_dir, args, progress=None):
     run = _legion_run_safe(args.get("run_id") or None)
     if not run:
-        return (_LEGION_NO_RUN, [], None)
+        return _read_like_result(_LEGION_NO_RUN, False, "LEGION_NO_DATA")
     preview = int(args.get("preview_chars") or 200)
     outs = run.get("outputs") or []
     if not outs:
-        return (f"执行批次 {run['run_id']}（{run['project']}）目前还没有任何成员产出。"
-                f"可能本波还没跑完，或成员全部失败 —— 用 legion_read_log 查执行过程。", [], None)
+        return _read_like_result(f"执行批次 {run['run_id']}（{run['project']}）目前还没有任何成员产出。"
+                f"可能本波还没跑完，或成员全部失败 —— 用 legion_read_log 查执行过程。", False, "LEGION_NO_DATA")
     lines = [f"执行批次 {run['run_id']} · 项目「{run['project']}」· 任务：{run['task'][:60]}"]
     lines.append(f"共 {len(outs)} 份产出：")
     for i, o in enumerate(outs, 1):
@@ -329,20 +353,20 @@ def _h_legion_list_outputs(cfg, app_dir, args, progress=None):
             f"\n[{i}] 第{o.get('wave')}波 · 第{o.get('attempt')}次 · {o.get('role')} "
             f"· {o.get('chars')}字\n    摘要：{pv or '（空）'}")
     lines.append("\n读全文请用 legion_get_output(role=『成员名』或 wave=波次序号)。")
-    return ("\n".join(lines), [], None)
+    return _read_like_result("\n".join(lines), True, "LEGION_NO_DATA")
 
 
 @register_tool("legion_get_output", risk="read")
 def _h_legion_get_output(cfg, app_dir, args, progress=None):
     run = _legion_run_safe(args.get("run_id") or None)
     if not run:
-        return (_LEGION_NO_RUN, [], None)
+        return _read_like_result(_LEGION_NO_RUN, False, "LEGION_NO_DATA")
     max_chars = int(args.get("max_chars") or 6000)
     role_q = (args.get("role") or "").strip()
     wave_q = args.get("wave")
     outs = run.get("outputs") or []
     if not outs:
-        return ("本次执行还没有任何成员产出，无法读取。", [], None)
+        return _read_like_result("本次执行还没有任何成员产出，无法读取。", False, "LEGION_NO_DATA")
 
     hits = []
     if role_q:
@@ -356,8 +380,8 @@ def _h_legion_get_output(cfg, app_dir, args, progress=None):
         hits = outs
     if not hits:
         avail = "、".join(sorted({o.get("role") or "?" for o in outs}))
-        return (f"没有匹配到产出（查询条件 role={role_q!r} wave={wave_q!r}）。"
-                f"现有成员：{avail}", [], None)
+        return _read_like_result(f"没有匹配到产出（查询条件 role={role_q!r} wave={wave_q!r}）。"
+                f"现有成员：{avail}", False, "LEGION_NO_DATA")
 
     parts = []
     for o in hits:
@@ -366,22 +390,22 @@ def _h_legion_get_output(cfg, app_dir, args, progress=None):
             txt = txt[:max_chars] + f"\n…(已截断，原文 {o.get('chars')} 字)"
         parts.append(f"### 第{o.get('wave')}波 · 第{o.get('attempt')}次 · {o.get('role')}\n\n"
                      f"{txt or '（该成员没有产出内容）'}")
-    return ("\n\n---\n\n".join(parts), [], None)
+    return _read_like_result("\n\n---\n\n".join(parts), True, "LEGION_NO_DATA")
 
 
 @register_tool("legion_read_log", risk="read")
 def _h_legion_read_log(cfg, app_dir, args, progress=None):
     run = _legion_run_safe(args.get("run_id") or None)
     if not run:
-        return (_LEGION_NO_RUN, [], None)
+        return _read_like_result(_LEGION_NO_RUN, False, "LEGION_NO_DATA")
     n = int(args.get("lines") or 80)
     log_lines = run.get("log") or []
     if not log_lines:
-        return (f"执行批次 {run['run_id']} 暂无日志。", [], None)
+        return _read_like_result(f"执行批次 {run['run_id']} 暂无日志。", False, "LEGION_NO_DATA")
     tail = log_lines[-n:]
     head = (f"执行批次 {run['run_id']} · 项目「{run['project']}」· 状态 {run['status']}\n"
             f"共 {len(log_lines)} 行，以下是最近 {len(tail)} 行：\n\n")
-    return (head + "\n".join(tail), [], None)
+    return _read_like_result(head + "\n".join(tail), True, "LEGION_NO_DATA")
 
 
 @register_tool("legion_get_sources", risk="read")
@@ -394,11 +418,11 @@ def _h_legion_get_sources(cfg, app_dir, args, progress=None):
     """
     run = _legion_run_safe(args.get("run_id") or None)
     if not run:
-        return (_LEGION_NO_RUN, [], None)
+        return _read_like_result(_LEGION_NO_RUN, False, "LEGION_SOURCES")
     try:
         import legion as _lg
     except Exception as e:
-        return (f"军团模块加载失败：{e}", [], None)
+        return _read_like_result(f"军团模块加载失败：{e}", False, "LEGION_SOURCES")
     wave = args.get("wave")
     try:
         limit = int(args.get("limit") or 30)
@@ -407,12 +431,11 @@ def _h_legion_get_sources(cfg, app_dir, args, progress=None):
     blk = _lg.sources_block(run["run_id"], wave=wave, limit=limit)
     if not blk:
         where = f"第 {wave} 波" if wave is not None else "本次执行"
-        return (f"执行批次 {run['run_id']} · {where}："
+        return _read_like_result(f"执行批次 {run['run_id']} · {where}："
                 "**没有任何抓取记录**（成员没调用 web_search / web_fetch 就交了结论）。\n"
                 "这是编造数据的最强信号 —— 数据类角色出现这种情况请直接判定 FAIL，"
-                "打回指令写明「必须先用 web_search 实搜，再把搜到的来源逐条标注」。",
-                [], None)
-    return (blk, [], None)
+                "打回指令写明「必须先用 web_search 实搜，再把搜到的来源逐条标注」。", True, "LEGION_SOURCES")
+    return _read_like_result(blk, True, "LEGION_SOURCES")
 
 
 @register_tool("legion_find_asset", risk="read")
@@ -424,24 +447,23 @@ def _h_legion_find_asset(cfg, app_dir, args, progress=None):
     try:
         import asset_store
     except Exception as e:
-        return (f"资产库模块加载失败：{e}", [], None)
+        return _read_like_result(f"资产库模块加载失败：{e}", False, "ASSET_QUERY")
     query = (args.get("query") or "").strip()
     kind = (args.get("kind") or "").strip() or None
     if kind and kind not in asset_store.KIND_LABELS:
-        return ("kind 不合法。可选：" + "、".join(
-                    f"{k}（{v}）" for k, v in asset_store.KIND_LABELS.items()),
-                [], None)
+        return _read_like_result("kind 不合法。可选：" + "、".join(
+                    f"{k}（{v}）" for k, v in asset_store.KIND_LABELS.items()), False, "ASSET_QUERY")
     if not query:
         n, by = asset_store.asset_stats()
         if not n:
-            return ("资产库是空的——还没有任何已登记的存货。", [], None)
+            return _read_like_result("资产库是空的——还没有任何已登记的存货。", True, "ASSET_QUERY")
         cat = asset_store.asset_catalog(top=20)
-        return (cat or f"资产库共 {n} 件。", [], None)
+        return _read_like_result(cat or f"资产库共 {n} 件。", True, "ASSET_QUERY")
     hits = asset_store.search_assets(query, kind=kind, top=int(args.get("top") or 10))
     if not hits:
         n, _by = asset_store.asset_stats()
-        return (f"没搜到「{query}」相关资产（库里共 {n} 件）。"
-                f"换关键词试试，或不带 query 看全库清单。", [], None)
+        return _read_like_result(f"没搜到「{query}」相关资产（库里共 {n} 件）。"
+                f"换关键词试试，或不带 query 看全库清单。", True, "ASSET_QUERY")
     lines = [f"「{query}」命中 {len(hits)} 件资产："]
     for a in hits:
         k = asset_store.KIND_LABELS.get(a.get("kind"), a.get("kind") or "?")
@@ -449,7 +471,7 @@ def _h_legion_find_asset(cfg, app_dir, args, progress=None):
         lines.append(f"\n- 【{k}】{a.get('name')}（{a.get('ts')}）{missing}\n"
                      f"  路径：{a.get('path')}\n"
                      f"  来源：{(a.get('project') or '')[:30]} / {(a.get('task') or '')[:60]}")
-    return ("\n".join(lines), [], None)
+    return _read_like_result("\n".join(lines), True, "ASSET_QUERY")
 
 
 @register_tool("legion_report_issue", risk="read")
@@ -465,13 +487,13 @@ def _h_legion_report_issue(cfg, app_dir, args, progress=None):
     text = (args.get("text") or "").strip()
     upstream = (args.get("upstream") or "").strip()
     if not text:
-        return ("上报失败：必须写 text —— 说清你质疑什么"
-                "（例：研究员给的「市场规模 3 亿」在留痕里查不到出处）。", [], None)
+        return _read_like_result("上报失败：必须写 text —— 说清你质疑什么"
+                "（例：研究员给的「市场规模 3 亿」在留痕里查不到出处）。", False, "ISSUE_NOT_RECORDED")
     ok, msg = legion.report_issue(kind, text, upstream)
     kinds = " / ".join(legion._REPORT_KINDS)
     if not ok:
-        return (f"{msg}\n（可选 kind：{kinds}）", [], None)
-    return (msg, [], None)
+        return _read_like_result(f"{msg}\n（可选 kind：{kinds}）", False, "ISSUE_NOT_RECORDED")
+    return _read_like_result(msg, True, "ISSUE_NOT_RECORDED")
 
 
 @register_tool("legion_board", risk="read")
@@ -484,13 +506,13 @@ def _h_legion_board(cfg, app_dir, args, progress=None):
     import legion
     pid = (args.get("project_id") or "").strip()
     if not pid:
-        return ("缺少 project_id。任务板按项目 ID 存；不知道 ID 时可先跑一次军团，"
-                "或从执行日志里找 project_id。", [], None)
+        return _read_like_result("缺少 project_id。任务板按项目 ID 存；不知道 ID 时可先跑一次军团，"
+                "或从执行日志里找 project_id。", False, "LEGION_BOARD")
     board = legion.board_get(pid)
     nodes = board.get("nodes") or {}
     n_events = int(args.get("events") or 30)
     if not nodes:
-        return (f"任务板 {pid} 还是空的（本项目尚未执行过，或任务板被清空）。", [], None)
+        return _read_like_result(f"任务板 {pid} 还是空的（本项目尚未执行过，或任务板被清空）。", True, "LEGION_BOARD")
 
     lines = [f"任务板 · 项目「{board.get('project_name') or pid}」（{pid}）",
              f"共 {len(nodes)} 个节点："]
@@ -520,7 +542,7 @@ def _h_legion_board(cfg, app_dir, args, progress=None):
                          f"{e.get('status') or e.get('pm_verdict') or ''}")
     lines.append("\n状态说明：pending 待跑 / running 执行中 / done 已完成 / "
                  "error 失败 / await_approval 等你授权 / approved 已放行 / rejected 已打回")
-    return ("\n".join(lines), [], None)
+    return _read_like_result("\n".join(lines), True, "LEGION_BOARD")
 
 @register_tool("write_file", dangerous=True)
 def _h_write_file(cfg, app_dir, args, progress=None):
@@ -819,22 +841,40 @@ def _h_context_summary(cfg, app_dir, args, progress=None):
             lines.append(f"  摘要{i}[{s.get('method')}]: {s.get('period')}")
     return ("\n".join(lines), [], None)
 
+# v4.326.0：数据库工具的成败取自 database_tools 的返回结构，不看 JSON 文本。
+# 旧口径下 {"status": "error", "message": "未知表…"} 不含「失败 / 错误」二字 → 判成功；
+# 查询结果里某条记录写着「面试失败」→ 判失败。两个方向都错。
+def _db_outcome(obj):
+    """query 返回 list = 成功（空 list 也是如实结果）；写操作 / 出错返回 dict，
+    只有 status == "success" 才算成功（update 的 no_change、delete 的 not_found
+    都是 rowcount 为 0，即目标记录不存在）。"""
+    if isinstance(obj, list):
+        return True
+    if isinstance(obj, dict):
+        return obj.get("status") == "success"
+    return False
+
+
 @register_tool("db_query")
 def _h_db_query(cfg, app_dir, args, progress=None):
     rows = db_tools.query(table=args.get("table", "notes"), where=args.get("where"), limit=args.get("limit", 50))
-    return (json.dumps(rows, ensure_ascii=False, indent=2) if rows else "（无匹配记录）", [], None)
+    _msg = json.dumps(rows, ensure_ascii=False, indent=2) if rows else "（无匹配记录）"
+    return _read_like_result(_msg, _db_outcome(rows), "DB_QUERY_FAILED")
 
 @register_tool("db_insert")
 def _h_db_insert(cfg, app_dir, args, progress=None):
-    return (json.dumps(db_tools.insert(table=args.get("table", "notes"), data=args.get("data", {})), ensure_ascii=False), [], None)
+    _r = db_tools.insert(table=args.get("table", "notes"), data=args.get("data", {}))
+    return _read_like_result(json.dumps(_r, ensure_ascii=False), _db_outcome(_r), "DB_WRITE_FAILED")
 
 @register_tool("db_update")
 def _h_db_update(cfg, app_dir, args, progress=None):
-    return (json.dumps(db_tools.update(table=args.get("table", "notes"), record_id=args.get("record_id"), data=args.get("data", {})), ensure_ascii=False), [], None)
+    _r = db_tools.update(table=args.get("table", "notes"), record_id=args.get("record_id"), data=args.get("data", {}))
+    return _read_like_result(json.dumps(_r, ensure_ascii=False), _db_outcome(_r), "DB_WRITE_FAILED")
 
 @register_tool("db_delete")
 def _h_db_delete(cfg, app_dir, args, progress=None):
-    return (json.dumps(db_tools.delete(table=args.get("table", "notes"), record_id=args.get("record_id")), ensure_ascii=False), [], None)
+    _r = db_tools.delete(table=args.get("table", "notes"), record_id=args.get("record_id"))
+    return _read_like_result(json.dumps(_r, ensure_ascii=False), _db_outcome(_r), "DB_WRITE_FAILED")
 
 @register_tool("webhook_start")
 def _h_webhook_start(cfg, app_dir, args, progress=None):

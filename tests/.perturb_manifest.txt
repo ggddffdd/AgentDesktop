@@ -69,6 +69,7 @@ _perturb_offpeak_schedule_278.py
 _perturb_p0_resume_guards_322.py
 _perturb_p1_boundary_audit_324.py
 _perturb_p1_guard_304.py
+_perturb_p1_outcome_ext_326.py
 _perturb_p1_schema_outcome_325.py
 _perturb_p1_tool_safety_323.py
 _perturb_param_validation_220.py
