@@ -69,14 +69,55 @@ _UNTRUSTED_EXACT = frozenset({
 })
 
 
+# ── v4.324.0 P1-16：默认不可信，只有点名的才可信 ──
+# 原口径是「点名的才不可信、其余全可信」。枚举失效得很安静：MCP 工具、
+# read_xlsx_json、run_command / run_python 的输出（脚本常拿来抓网页、读文件）、
+# analyze_image（图里的文字）、search_memory、context_summary、window_list
+# （窗口标题就是网页标题）……全落在边界外，模型会把里面的「指令」当真。
+# 现在反过来：**只有产出完全由本程序自己生成、攻击者写不进去的**才列为可信。
+# 新接入的工具（含 MCP）不用登记，默认就在边界里 —— 漏登记的代价从「被注入」
+# 变成「多包一层标签」。上面两张不可信清单仍优先：同时命中时一律按不可信。
+_TRUSTED_PREFIXES = (
+    "director_",    # 用户自己的剧本 / 分镜 / 关键帧（来源是用户，不是外部）
+)
+_TRUSTED_EXACT = frozenset({
+    # —— 写类 / 副作用工具：返回的是本工具自己的回执 ——
+    "write_file", "db_insert", "db_update", "db_delete", "clipboard_write",
+    "clean_recycle_bin", "remember", "schedule", "create_automation",
+    "delete_automation", "create_skill", "rag_index", "send_email",
+    "webhook_start", "webhook_stop",
+    # —— 生成类：返回产物路径 / 生成状态 ——
+    "image_gen", "video_gen", "chart_gen", "screenshot", "app_screenshot",
+    # —— 系统事实：进程名、开关状态，攻击者写不进去 ——
+    "sys_info", "process_list", "process_kill", "process_start",
+    # —— 桌面动作：只回执动作是否完成 ——
+    "mouse_click", "mouse_move", "mouse_scroll", "keyboard_press", "keyboard_type",
+    "window_focus", "app_click", "app_close", "app_focus", "app_kill",
+    "app_launch", "app_type", "app_window_state",
+    # —— 技能正文：skill_loader 已按 <untrusted skill=...> 包过，不再套第二层 ——
+    "use_skill",
+})
+
+
+def is_trusted_tool(name):
+    """该工具的产出是否**完全由本程序生成**（可信白名单，P1-16）。"""
+    t = str(name or "").strip()
+    return bool(t) and (t in _TRUSTED_EXACT
+                        or any(t.startswith(p) for p in _TRUSTED_PREFIXES))
+
+
 def is_untrusted_tool(name):
-    """该工具的产出是否是不可信外部内容（判定真源，全项目只此一处）。"""
+    """该工具的产出是否是不可信外部内容（判定真源，全项目只此一处）。
+
+    v4.324.0 P1-16：显式不可信（前缀 / 点名）优先；其余**默认不可信**，
+    只有 `is_trusted_tool` 白名单里的才原样放行。
+    """
     n = str(name or "").strip()
     if not n:
         return False
     if any(n.startswith(p) for p in _UNTRUSTED_PREFIXES):
         return True
-    return n in _UNTRUSTED_EXACT
+    return n in _UNTRUSTED_EXACT or not is_trusted_tool(n)
 
 
 def untrusted_tool_report():
@@ -86,6 +127,7 @@ def untrusted_tool_report():
         out.append((n, "exact"))
     for p in _UNTRUSTED_PREFIXES:
         out.append((p + "*", "prefix"))
+    out.append(("*", "default（不在可信白名单里的都算，v4.324.0）"))
     return out
 
 

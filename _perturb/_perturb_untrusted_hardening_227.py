@@ -91,14 +91,14 @@ _IS_BODY_OLD = (
 
 CASES = [
     # ---- V1 清单退回 8 项枚举（v4.222 原状）：browser_*/legion_* 等全部失守 ----
-    ("V1 前缀规则失效（退回枚举，browser_*/legion_* 失守）",
+    # v4.324.0 P1-16：默认不可信后，前缀表对 browser_*/legion_* 已是冗余（不在可信
+    # 白名单里本来就判不可信），原 V1「清空前缀」变成永远不翻红的哑弹。改为把
+    # 「默认不可信」打回「默认可信」——这才是 v4.222 那个洞的本体。
+    ("V1 默认退回可信（未登记工具失守，回到枚举口径）",
      UB,
-     '_UNTRUSTED_PREFIXES = (\n'
-     '    "browser_",     # 浏览器族：正文/标题/输入框内容全来自网页\n'
-     '    "legion_",      # 军团子代理产出：里面可能转述它读到的网页\n'
-     ')',
-     '_UNTRUSTED_PREFIXES = ()',
-     ["A2 报告点名的 16 个漏项全部覆盖"]),
+     '    return n in _UNTRUSTED_EXACT or not is_trusted_tool(n)',
+     '    return n in _UNTRUSTED_EXACT',
+     ["A10 未登记/新接入工具默认判不可信"]),
 
     # ---- V2 只删动作留条件：删掉 exact 判定这一行 ----
     ("V2 只删动作留条件（删 exact 判定行）",

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import tool_audit
 from risk import (RiskClass, classify, tier_of, ALWAYS_CONFIRM, command_danger_level,
                   task_risk_level, TASK_CONFIRM_LEVELS)
+from risk import EGRESS_AUDIT_TOOLS, egress_payload_reason  # v4.324.0 P1-17
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +122,35 @@ def _audit_decision(engine, name, args, dec, explicit_intent=True):
     return tool_audit.write(audit_dir, tool_audit.MAIN_AUDIT_NAME, rec, tag="main")
 
 
+def _audit_egress(engine, name, args, dec, explicit_intent=True):
+    """v4.324.0 P1-17：联网读取（EGRESS_AUDIT_TOOLS）也落审计账本。
+
+    这些工具按 READ 分类，`_audit_decision` 的「只读不记」会把它们跳过；
+    但它们是数据出门的口子，事后要能抽查「哪次把什么拼进了网址」。
+    只补 READ 分类的那部分 —— 非只读的已由 `_audit_decision` 记过，不重复记。
+    """
+    audit_dir = getattr(engine, "audit_dir", "")
+    if not audit_dir or name not in EGRESS_AUDIT_TOOLS:
+        return False
+    try:
+        if classify(name) != RiskClass.READ:
+            return False
+    except Exception:
+        return False
+    if not dec.allowed:
+        decision, by = "deny", "engine_deny"
+    elif dec.needs_user:
+        decision, by = "confirm", "pending_user"
+    else:
+        decision, by = "allow", "engine_auto"
+    rec = tool_audit.build_record(
+        name, args, decision, dec.rule, reason=dec.reason, by=by,
+        origin="main", allowed=dec.allowed, need_confirm=dec.needs_user,
+        extra={"source": "explicit" if explicit_intent else "implicit",
+               "kind": "egress"})
+    return tool_audit.write(audit_dir, tool_audit.MAIN_AUDIT_NAME, rec, tag="main")
+
+
 def _audited(fn):
     """给 `decide()` 包一层：**任何** return 路径都落一笔审计（v4.211.4）。
 
@@ -149,6 +179,7 @@ def _audited(fn):
             except Exception:
                 _name, _args, _intent = "", None, True
             _audit_decision(self, _name, _args, dec, _intent)
+            _audit_egress(self, _name, _args, dec, _intent)  # v4.324.0 P1-17
         except Exception:
             # 审计是旁路：任何意外都不许影响决策结果
             pass
@@ -231,6 +262,22 @@ class PermissionEngine:
                 return True
         return False
 
+    # ---------- v4.324.0 P1-17：联网读取外泄闸 ----------
+    def _egress_payload_decision(self, name, args):
+        """EGRESS_AUDIT_TOOLS 的网址像夹带了数据 → 需确认的 Decision；否则 None。"""
+        try:
+            if name not in EGRESS_AUDIT_TOOLS:
+                return None
+            _why = egress_payload_reason((args or {}).get("url"))
+        except Exception as e:
+            _why = "外泄判定异常：%s" % e      # fail-closed：判不了就问
+        if not _why:
+            return None
+        return Decision(True, True,
+                        f"'{name}' 的网址看起来夹带了数据（{_why}），"
+                        f"确认是你要访问的地址再放行",
+                        "egress_payload")
+
     # ---------- 核心决策 ----------
     @_audited
     def decide(self, name, args=None, explicit_intent=True, task_risk=None):
@@ -267,6 +314,12 @@ class PermissionEngine:
         # 1) 模式优先
         if self.mode == "discuss":
             return Decision(False, False, "仅讨论模式：不执行任何操作", "mode:discuss")
+        # 1.5) v4.324.0 P1-17：联网读取的网址看起来夹带了数据 → 任何模式都要人工确认
+        #      （规划模式本来放行只读；外泄不算「只读」）。走方法而不是模块名，
+        #      tests/test_permission_gates.py G 组抽 decide 源码 exec 时不会 NameError。
+        _egress = self._egress_payload_decision(name, _a)
+        if _egress is not None:
+            return _egress
         if self.mode == "plan":
             if risk == RiskClass.READ:
                 return Decision(True, False, "规划模式：允许只读操作", "mode:plan")

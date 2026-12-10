@@ -725,6 +725,66 @@ def _cap_message_to_budget(m, caps=None):
             out["tool_calls"] = new_tcs
     return out, changed
 
+# ============================================================
+# v4.324.0 P1-14：回答审计结论回灌给模型
+# ============================================================
+# ui_audit_mixin 的六道审计（引用 / 附件 / 部分读取 / 计数 / 主张-证据 / 语气）
+# 在答案展示**之后**跑，结论以 role=audit_warn 存进会话，只用来渲染警示卡；
+# 而本函数只收 user/assistant/tool，于是模型从来不知道自己上一条哪句没过核验。
+# 只回灌 critical（「疑似编造 / 没读就说读了 / 数错了」这类事实级问题）；
+# info（语气偏满）只给人看，不占模型上下文。挂在对应 assistant 正文末尾，
+# 不新增消息 —— 不破坏 user/assistant 交替和 tool_calls 配对，且对同一段历史
+# 结果确定（前缀缓存不抖）。
+AUDIT_FEEDBACK_MAX = 3          # 每条回答最多挂几条结论
+AUDIT_FEEDBACK_CHARS = 400      # 每条结论最多多少字
+AUDIT_FEEDBACK_HEAD = "【系统核验·非用户发言】上面这条回答有内容没通过自动核验："
+AUDIT_FEEDBACK_TAIL = ("后续回答不要把这些内容当作事实引用；需要用到时先用工具重新核实，"
+                       "或明确说明未核实。")
+
+
+def _audit_feedback_text(m):
+    """audit_warn 记录 → 要回灌给模型的一行文字；不该回灌返回 ""。"""
+    if not isinstance(m, dict) or m.get("role") != "audit_warn":
+        return ""
+    if str(m.get("warn_severity") or "critical") != "critical":
+        return ""
+    t = m.get("content")
+    t = " ".join(t.split()) if isinstance(t, str) else ""
+    if not t:
+        return ""
+    if len(t) > AUDIT_FEEDBACK_CHARS:
+        t = t[:AUDIT_FEEDBACK_CHARS] + "…"
+    return t
+
+
+def _last_assistant_index(cleaned):
+    for i in range(len(cleaned) - 1, -1, -1):
+        if isinstance(cleaned[i], dict) and cleaned[i].get("role") == "assistant":
+            return i
+    return None
+
+
+def _apply_audit_feedback(cleaned, notes_by_idx):
+    """把审计结论挂到对应 assistant 正文末尾。纯函数，不改传入对象。"""
+    if not notes_by_idx:
+        return cleaned
+    out = list(cleaned)
+    for i, notes in notes_by_idx.items():
+        if not (0 <= i < len(out)) or not notes:
+            continue
+        m = out[i]
+        c = m.get("content")
+        if not isinstance(c, str):
+            continue            # 视觉 parts 形态的 assistant 极少见，不硬拼
+        lines = [AUDIT_FEEDBACK_HEAD]
+        lines.extend("- " + x for x in notes[:AUDIT_FEEDBACK_MAX])
+        lines.append(AUDIT_FEEDBACK_TAIL)
+        m2 = dict(m)
+        m2["content"] = (c + "\n\n" if c else "") + "\n".join(lines)
+        out[i] = m2
+    return out
+
+
 def _build_api_history(messages, vision_ok=False, max_history=None,
                         char_budget=None, msg_budget=None):
     """v4.125 N-01：会话保真压缩——把 session 历史构造成 API 可接受的 messages。
@@ -745,10 +805,19 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
        里的 _seq 等存储字段绝不能发给 API。
     """
     cleaned = []
+    _audit_notes = {}  # v4.324.0 P1-14：{cleaned 里 assistant 下标: [审计结论]}
     for m in (messages or []):
         if not isinstance(m, dict):
             continue
         role = m.get("role")
+        if role == "audit_warn":
+            # v4.324.0 P1-14：回答审计的结论原来只在界面标红、从不发给模型，
+            # 下一轮模型照样把被标红的内容当事实引用。挂到它所针对的那条回答上。
+            _note = _audit_feedback_text(m)
+            _ai = _last_assistant_index(cleaned)
+            if _note and _ai is not None:
+                _audit_notes.setdefault(_ai, []).append(_note)
+            continue
         if role not in ("user", "assistant", "tool"):
             continue
         if m.get("_internal"):
@@ -796,6 +865,8 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
                 log.info("单条消息超预算已裁剪：%d 条", _capped)
             except Exception:
                 pass
+    # v4.324.0 P1-14：审计结论在单条裁剪**之后**挂上，长回答被削尾时结论不会一起被削掉
+    cleaned = _apply_audit_feedback(cleaned, _audit_notes)
     cleaned = _repair_tool_pairs(cleaned)
     if max_history and len(cleaned) > int(max_history):
         cleaned = _repair_tool_pairs(cleaned[-int(max_history):])

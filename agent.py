@@ -66,6 +66,7 @@ FORCE_CONFIRM_RULES = (
     "task_risk_critical",   # v4.196 批⑬：高风险任务的写入与执行
     "implicit_intent",      # v4.264 P0-2：来源闸。decide 虽在会话信任之前返回
                             # needs_user，但弹窗层 force=False 仍会被 session_trusted 短路
+    "egress_payload",       # v4.324.0 P1-17：web_fetch 网址夹带数据，「全部信任」也要问
 )
 
 

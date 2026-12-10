@@ -54,11 +54,14 @@ def check(name, cond, detail=""):
 
 
 def _extract(src, names, extra_ns=None):
-    """按名抽取模块级函数并 exec（不导入 ui，避开 Qt）。"""
+    """按名抽取模块级函数与常量并 exec（不导入 ui，避开 Qt）。"""
     tree = ast.parse(src)
     ns = dict(extra_ns or {})
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in names:
+            exec(ast.get_source_segment(src, node), ns)
+        elif isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id in names for t in node.targets):
             exec(ast.get_source_segment(src, node), ns)
     return ns
 
@@ -67,7 +70,13 @@ def _extract(src, names, extra_ns=None):
 _ns = _extract(_UMSG, {"_ensure_reasoning_content", "_is_thinking_channel",
                      "_api_error_text", "_flatten_text_content",
                      "_sanitize_msg_for_api", "_build_api_history",
-                     "is_thinking_channel", "_repair_tool_pairs"},
+                     "is_thinking_channel", "_repair_tool_pairs",
+                     # v4.324.0 P1-14：_build_api_history 新增的三个依赖 + 四个常量，
+                     # 不注入会 NameError（判据注入环境同步，断言口径不变）。
+                     "_apply_audit_feedback", "_audit_feedback_text",
+                     "_last_assistant_index", "AUDIT_FEEDBACK_MAX",
+                     "AUDIT_FEEDBACK_CHARS", "AUDIT_FEEDBACK_HEAD",
+                     "AUDIT_FEEDBACK_TAIL"},
                extra_ns={"re": re, "json": __import__("json")})
 ensure_rc = _ns["_ensure_reasoning_content"]
 is_think = _ns["_is_thinking_channel"]

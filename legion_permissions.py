@@ -51,6 +51,7 @@ import tool_audit
 from permissions import PermissionEngine
 from risk import (RiskClass, classify, ALWAYS_CONFIRM, command_danger_level,
                   task_risk_level, TASK_CONFIRM_LEVELS)
+from risk import EGRESS_AUDIT_TOOLS  # v4.324.0 P1-17：联网读取两本账同口径都记
 
 # 军团里明确禁止的命令模式（即便本波已放行也不放）——危险且不可逆。
 # 注意：这是"最低底线"，不是完整防护；真正的边界是路径作用域 + 授权。
@@ -287,7 +288,8 @@ class LegionPermissionAdapter:
                         dec.rule, needs_auth=True, needs_reconfirm=False)
 
         # 只读不记（量大且无风险）；其余全记，可抽查
-        if risk != RiskClass.READ:
+        # v4.324.0 P1-17：联网读取（web_fetch）是数据出门的口子，例外要记（与主对话同口径）
+        if risk != RiskClass.READ or tool in EGRESS_AUDIT_TOOLS:
             self._audit(tool, args, dec, role=role, wave=wave,
                         by="user" if dec.rule == "grant" else "engine")
         return dec

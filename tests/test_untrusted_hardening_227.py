@@ -106,11 +106,18 @@ def group_a_behavior():
     check("A2 报告点名的 %d 个漏项全部覆盖" % len(must), not miss2, "漏=%r" % miss2)
 
     # A3 可信工具不许被误包（防「干脆全包了」这种偷懒修法）
-    trusted = ["write_file", "run_python", "sys_info", "process_list",
+    # v4.324.0 P1-16：run_python 移出可信清单 —— 脚本常拿来抓网页 / 读文件，输出是外部内容
+    trusted = ["write_file", "sys_info", "process_list",
                "director_revise_story", "director_status", "db_insert",
                "clipboard_write", "clean_recycle_bin"]
     over = [n for n in trusted if is_untrusted_tool(n)]
     check("A3 可信/本工具自产的工具不被误判（未偷懒全包）", not over, "误判=%r" % over)
+
+    # A10 v4.324.0 P1-16：默认不可信 —— 没登记的新工具（MCP 等）、脚本输出都在边界里
+    dflt = ["mcp_brand_new_2099", "run_command", "run_python", "read_xlsx_json",
+            "analyze_image", "search_memory", "window_list"]
+    miss_d = [n for n in dflt if not is_untrusted_tool(n)]
+    check("A10 未登记/新接入工具默认判不可信", not miss_d, "漏=%r" % miss_d)
 
     # A4 前缀规则真的在起作用：任意新 browser_/legion_ 工具自动覆盖
     future = ["browser_brand_new_2099", "legion_brand_new_2099"]
