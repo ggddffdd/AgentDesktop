@@ -196,6 +196,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
     stream_commit = Signal(str)        # 最终回答全文 -> 主线程提交进历史
     schedule_reminder = Signal(int, str, int)  # (延时毫秒, 提醒内容, 重复秒数) -> 主线程定时/循环弹窗
     deliverable_added = Signal(str, str, str)  # (相对路径, 类型, 文件名) -> 主线程写入交付物区
+    plan_update = Signal(list)         # v4.331.0：任务清单 [{tool, state}] -> 输入框上方逐项打勾
     done = Signal()
 
     # 类属性别名：探针与 UI 可按 `AgentWorker.FORCE_CONFIRM_RULES` 检索到同一份常量

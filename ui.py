@@ -7876,6 +7876,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         w.tool_finished.connect(lambda data, _w=w: self._on_tool_finished(data, _w))
         w.deliverable_added.connect(
             lambda rel, kind, name, _w=w: self._on_deliverable_added(rel, kind, name, _w))
+        w.plan_update.connect(lambda items, _w=w: (  # v4.331.0：任务清单
+            self._on_plan_update(items) if _worker_event_is_current(self, _w) else None))
         w.confirm_action.connect(
             lambda title, detail, _w=w: self._on_confirm_action(title, detail, _w))
         w.schedule_reminder.connect(

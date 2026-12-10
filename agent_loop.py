@@ -49,7 +49,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.330.0"
+VERSION = "v4.331.0"
 
 # ============================================================
 # 阶段常量
@@ -435,10 +435,73 @@ def build_summary(tstate):
         return ""
 
 
+# ============================================================
+# v4.331.0：任务清单对用户可见（使用体验缺口 · 计划可见）
+# ============================================================
+# 原状：PLAN 阶段把清单作为内部 system 消息只发给模型，用户看不到「要做哪几件、
+# 做到第几件」，只能等模型最后自述——而自述恰恰是最容易「说做完了」的地方。
+# 这里只给出「每项现在什么状态」；成败一律读账本（task_state），不另判。
+CHECK_TODO = "todo"
+CHECK_RUNNING = "running"
+CHECK_DONE = "done"
+CHECK_FAILED = "failed"
+CHECK_MISSING = "missing"   # 工具报成功，但声明的产物文件不存在
+
+
+def checklist_keys(required_tools, dag=None):
+    """清单条目（工具名，按顺序去重）。与 build_plan 同口径：有 DAG 用节点，否则用硬要求。"""
+    out = []
+    try:
+        if dag is not None and getattr(dag, "nodes", None):
+            src = [getattr(n, "tool", "") for n in dag.nodes]
+        else:
+            src = list(required_tools or ())
+        for t in src:
+            t = str(t or "").strip()
+            if t and t not in out:
+                out.append(t)
+    except Exception:
+        return []
+    return out
+
+
+def checklist_snapshot(keys, tstate, running=()):
+    """[{tool, state}]。优先级：done > running > missing > failed > todo。
+
+    done 只认账本 succeeded_tools，且该工具没有「声称成功但文件不存在」的产物 ——
+    模型嘴上说做完了不算数。running 只是界面提示，不进任何判定。
+    """
+    items = []
+    try:
+        ok = set(getattr(tstate, "succeeded_tools", None) or ())
+        bad = set(getattr(tstate, "failed_tools", None) or ())
+        try:
+            miss = {t for (_p, t) in tstate.missing_artifacts()} if tstate is not None else set()
+        except Exception:
+            miss = set()
+        run = set(running or ())
+        for k in keys or ():
+            if k in ok and k not in miss:
+                st = CHECK_DONE
+            elif k in run:
+                st = CHECK_RUNNING
+            elif k in ok:
+                st = CHECK_MISSING
+            elif k in bad:
+                st = CHECK_FAILED
+            else:
+                st = CHECK_TODO
+            items.append({"tool": k, "state": st})
+    except Exception:
+        return []
+    return items
+
+
 __all__ = [
     "VERSION", "PHASE_PLAN", "PHASE_EXECUTE", "PHASE_VERIFY", "PHASE_SUMMARIZE",
     "PHASE_ALL", "PHASE_ORDER", "PLAN_MIN_REQUIREMENTS", "_SUMMARY_MARK",
     "LoopState", "next_phase", "should_plan", "build_plan", "plan_instruction",
     "verify_report", "should_verify", "is_verified",
     "should_summarize", "build_summary",
+    "checklist_keys", "checklist_snapshot",
 ]

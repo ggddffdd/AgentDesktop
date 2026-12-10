@@ -37,7 +37,7 @@ import tool_contract  # v4.258.0（P1-6）：成败判定归一到单一真源�
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.330.0"
+VERSION = "v4.331.0"
 
 
 class AgentTaskMixin(object):
@@ -166,6 +166,10 @@ class AgentTaskMixin(object):
             for _d in (deliverables or []):
                 if isinstance(_d, (tuple, list)) and _d and _d[0]:
                     _ts.note_artifact(str(_d[0]), name)
+            # v4.331.0：记完账把任务清单推给界面（清单只读账本，不自己判成败）
+            _ck = getattr(self, "_checklist_running", None)
+            if _ck is not None:
+                _ck(name, False)
         except Exception as e:
             log.warning("任务状态机记账失败（已忽略）: %s", e)
 

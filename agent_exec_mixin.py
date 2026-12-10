@@ -246,6 +246,9 @@ class AgentExecMixin(object):
             # _on_tool_finished 按 rec["name"]==name 才原位替换；用假名会新建卡、
             # 原卡照旧 running（v4.310.0 用 "（工具异常）" 踩过此坑）。
             _open[idx] = name
+            _ck = getattr(self, "_checklist_running", None)   # v4.331.0：清单项标「进行中」
+            if _ck is not None:
+                _ck(name, True)
             self.tool_started.emit({
                 "name": name, "args": args, "index": idx, "total": total,
             })

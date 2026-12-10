@@ -129,6 +129,42 @@ def persona_status(tier):
     return "模式：高级（五档仍生效）"
 
 
+# v4.331.0：任务清单（多步任务开头建的计划，输入框上方逐项打勾）
+CHECKLIST_MARKS = {"done": "✓", "running": "▸", "failed": "✗", "missing": "!", "todo": "○"}
+CHECKLIST_NOTES = {"running": "进行中", "failed": "失败了，还在想办法",
+                   "missing": "说做好了，但文件不在"}
+
+
+def _checklist_rows(items):
+    rows = []
+    for it in items or ():
+        if isinstance(it, dict) and it.get("tool"):
+            rows.append((str(it["tool"]), str(it.get("state") or "todo")))
+    return rows
+
+
+def checklist_text(items, name_map=None):
+    """清单显示文本（纯文本）；空清单返回 ""。工具名换成界面上的中文名。"""
+    rows = _checklist_rows(items)
+    if not rows:
+        return ""
+    nm = name_map or {}
+    done = sum(1 for _t, s in rows if s == "done")
+    lines = ["任务清单 · 完成 %d/%d" % (done, len(rows))]
+    for t, s in rows:
+        line = "%s %s" % (CHECKLIST_MARKS.get(s, "○"), nm.get(t, t))
+        if s in CHECKLIST_NOTES:
+            line += "（%s）" % CHECKLIST_NOTES[s]
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def checklist_unfinished(items, name_map=None):
+    """还没完成的项（中文名）。任务收尾时用来提醒。"""
+    nm = name_map or {}
+    return [nm.get(t, t) for t, s in _checklist_rows(items) if s != "done"]
+
+
 def progress_caption(running_name, done, total):
     """输入框上方单行。running_name 为空表示这一轮没有进行中的工具。"""
     done = int(done or 0)

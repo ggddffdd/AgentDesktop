@@ -149,7 +149,44 @@ class FocusChromeMixin:
                                         st.get("total") or 0)
         self._tool_progress_label.setText(cap)
         self._tool_progress_detail.setText("\n".join(st.get("log") or []))
-        bar.setVisible(bool(cap))
+        try:
+            _has_plan = bool(self._refresh_plan_label())
+        except Exception:
+            _has_plan = False
+        bar.setVisible(bool(cap) or _has_plan)
+
+    # v4.331.0：任务清单（多步任务开头建的计划，执行中逐项打勾）
+    def _on_plan_update(self, items):
+        self._plan_items = list(items or [])
+        self._refresh_tool_progress()
+
+    def _ensure_plan_label(self):
+        lbl = getattr(self, "_plan_label", None)
+        if lbl is not None:
+            return lbl
+        bar = getattr(self, "_tool_progress", None)
+        lay = bar.layout() if bar is not None else None
+        if lay is None:
+            return None
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from theme_qss import label_body
+        lbl = QLabel("")
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.PlainText)
+        lbl.setStyleSheet(label_body() + "background:transparent;")
+        lay.insertWidget(0, lbl)
+        self._plan_label = lbl
+        return lbl
+
+    def _refresh_plan_label(self):
+        text = ui_focus.checklist_text(getattr(self, "_plan_items", None),
+                                       getattr(self, "_TOOL_NAME_MAP", None))
+        lbl = self._ensure_plan_label() if text else getattr(self, "_plan_label", None)
+        if lbl is not None:
+            lbl.setText(text)
+            lbl.setVisible(bool(text))
+        return bool(text)
 
     def _toggle_tool_progress_detail(self):
         w = getattr(self, "_tool_progress_detail", None)
@@ -158,6 +195,20 @@ class FocusChromeMixin:
 
     def _clear_tool_progress(self):
         self._tool_prog_state = {"total": 0, "done": 0, "running": "", "log": []}
+        # v4.331.0：任务收尾时清单收起；还有没完成的项就提醒一句（不靠模型自述）
+        _left = ui_focus.checklist_unfinished(getattr(self, "_plan_items", None),
+                                              getattr(self, "_TOOL_NAME_MAP", None))
+        self._plan_items = []
+        _lbl = getattr(self, "_plan_label", None)
+        if _lbl is not None:
+            _lbl.setText("")
+            _lbl.setVisible(False)
+        if _left:
+            try:
+                toast("任务清单还有 %d 项没完成：%s" % (len(_left), "、".join(_left[:4])),
+                      kind="warn")
+            except Exception:
+                pass
         bar = getattr(self, "_tool_progress", None)
         if bar is not None:
             bar.setVisible(False)

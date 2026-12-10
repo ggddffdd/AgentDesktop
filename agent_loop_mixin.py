@@ -29,7 +29,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.330.0"
+VERSION = "v4.331.0"
 
 
 class AgentLoopMixin(object):
@@ -54,6 +54,8 @@ class AgentLoopMixin(object):
             ts = getattr(self, "_tstate", None)
             goal = ts.goal if ts is not None else ""
             self._loop = agent_loop.LoopState(goal)
+            self._plan_keys = []          # v4.331.0：给界面的任务清单（只有注入了计划才有）
+            self._plan_running = set()
             if not agent_loop.should_plan(
                     ts.required_tools if ts is not None else (), dag=dag):
                 self._loop.enter(agent_loop.PHASE_EXECUTE, 0)
@@ -71,10 +73,57 @@ class AgentLoopMixin(object):
                                   "_internal": True})
             self._emit_status("📋 已按用户点名的要求建立任务清单")
             log.info("四阶段循环：注入计划 %d 项", len(self._loop.plan))
+            # v4.331.0：同一份清单推给界面（输入框上方逐项打勾）
+            self._plan_keys = agent_loop.checklist_keys(
+                ts.required_tools if ts is not None else (), dag=dag)
+            self._emit_checklist()
             return True
         except Exception as e:
             log.warning("四阶段循环初始化失败（已忽略，退化为不介入）: %s", e)
             self._loop = None
+            return False
+
+    # --------------------------------------------------------
+    # 1b) v4.331.0：任务清单推给界面
+    # --------------------------------------------------------
+    def _emit_checklist(self):
+        """按账本算出清单每项状态，经 plan_update 信号推给界面。
+
+        没有清单（没注入计划）/ 宿主没有该信号（测试替身、无界面运行）→ 什么都不做。
+        判定全在 agent_loop.checklist_snapshot，本方法只发信号。
+        """
+        try:
+            keys = getattr(self, "_plan_keys", None)
+            sig = getattr(self, "plan_update", None)
+            if not keys or sig is None:
+                return False
+            import agent_loop as _al
+            items = _al.checklist_snapshot(keys, getattr(self, "_tstate", None),
+                                           getattr(self, "_plan_running", None) or ())
+            if not items:
+                return False
+            sig.emit(items)
+            return True
+        except Exception as e:
+            log.warning("任务清单推送失败（已忽略）: %s", e)
+            return False
+
+    def _checklist_running(self, name, running=True):
+        """工具开始（running=True）/ 记完账（False）时调；只有清单里的工具才推送。"""
+        try:
+            keys = getattr(self, "_plan_keys", None)
+            if not keys or name not in keys:
+                return False
+            cur = getattr(self, "_plan_running", None)
+            if cur is None:
+                cur = set()
+                self._plan_running = cur
+            if running:
+                cur.add(name)
+            else:
+                cur.discard(name)
+            return self._emit_checklist()
+        except Exception:
             return False
 
     # --------------------------------------------------------
