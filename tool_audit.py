@@ -78,12 +78,29 @@ def digest(args) -> str:
     return hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()[:ARG_DIGEST_LEN]
 
 
+def _mask_value(s):
+    """v4.334.0：值里的凭据（sk- / Bearer / JWT / 键值对里的密钥）打码。
+
+    按键名抹只防得住 {"api_key": ...}；外泄判定命中的恰恰是 {"query": "sk-…"}、
+    {"url": "…?k=sk-…"} —— 不打码的话，账本把触发告警的那把密钥原样存了下来。
+    规则复用 evidence._mask_secrets，不另抄一份。
+    """
+    try:
+        from evidence import _mask_secrets
+        out = _mask_secrets(s)
+        return out if isinstance(out, str) else s
+    except Exception:
+        return s
+
+
 def redact(args) -> str:
     """参数可读摘要（脱敏 + 截断）—— 账本里能看出"干了啥"，但不留敏感值。"""
     try:
         obj = args if isinstance(args, dict) else {"_": args}
         safe = {}
         for k, v in obj.items():
+            if isinstance(v, str):
+                v = _mask_value(v)   # v4.334.0：先打码再截断（截断可能切断密钥让规则失配）
             if any(h in str(k).lower() for h in SENSITIVE_KEY_HINTS):
                 safe[k] = "***"
             elif isinstance(v, str) and len(v) > 80:

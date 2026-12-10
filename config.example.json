@@ -38,6 +38,7 @@
   "orch_trace_auto_refine": true,
   "orch_trace_max": 200,
   "skills_pending_dir": "",
+  "_mig_v4334_mcp_root": false,
   "_mig_v484_self_evolve": false,
   "mcp_servers": [
     {

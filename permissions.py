@@ -30,6 +30,7 @@ import tool_audit
 from risk import (RiskClass, classify, tier_of, ALWAYS_CONFIRM, command_danger_level,
                   task_risk_level, TASK_CONFIRM_LEVELS)
 from risk import EGRESS_AUDIT_TOOLS, egress_payload_reason  # v4.324.0 P1-17
+from risk import EGRESS_QUERY_TOOLS, egress_reason  # v4.334.0 P1-17 收尾：搜索词也是出口
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +131,9 @@ def _audit_egress(engine, name, args, dec, explicit_intent=True):
     只补 READ 分类的那部分 —— 非只读的已由 `_audit_decision` 记过，不重复记。
     """
     audit_dir = getattr(engine, "audit_dir", "")
-    if not audit_dir or name not in EGRESS_AUDIT_TOOLS:
+    # v4.334.0：搜索量大，只在搜索词被判夹带数据时才记
+    _flagged_query = name in EGRESS_QUERY_TOOLS and getattr(dec, "rule", "") == "egress_payload"
+    if not audit_dir or (name not in EGRESS_AUDIT_TOOLS and not _flagged_query):
         return False
     try:
         if classify(name) != RiskClass.READ:
@@ -266,16 +269,16 @@ class PermissionEngine:
     def _egress_payload_decision(self, name, args):
         """EGRESS_AUDIT_TOOLS 的网址像夹带了数据 → 需确认的 Decision；否则 None。"""
         try:
-            if name not in EGRESS_AUDIT_TOOLS:
+            if name not in EGRESS_AUDIT_TOOLS and name not in EGRESS_QUERY_TOOLS:
                 return None
-            _why = egress_payload_reason((args or {}).get("url"))
+            _why = egress_reason(name, args)   # v4.334.0：网址 + 搜索词同一个入口
         except Exception as e:
             _why = "外泄判定异常：%s" % e      # fail-closed：判不了就问
         if not _why:
             return None
         return Decision(True, True,
-                        f"'{name}' 的网址看起来夹带了数据（{_why}），"
-                        f"确认是你要访问的地址再放行",
+                        f"'{name}' 要发出去的内容看起来夹带了数据（{_why}），"
+                        f"确认是你要发的再放行",
                         "egress_payload")
 
     # ---------- 核心决策 ----------

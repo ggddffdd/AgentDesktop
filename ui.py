@@ -7349,8 +7349,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 parts.append(
                     f"<div class='tool'><div class='role'>工具调用："
                     f"{html_mod.escape(str(m.get('name', '')))}</div>"
-                    f"<pre>{html_mod.escape(str(m.get('args', '')))}</pre>"
-                    f"<div class='result'>→ {html_mod.escape(str(m.get('result', '')))}</div></div>")
+                    f"<pre>{html_mod.escape(self._export_safe(m.get('args', '')))}</pre>"
+                    f"<div class='result'>→ {html_mod.escape(self._export_safe(m.get('result', '')))}</div></div>")
             elif m.get("role") == "audit_warn":
                 # v4.189 批③：自动核验警示（配色走 THEME 派生，不裸写 hex）
                 parts.append(
@@ -7385,8 +7385,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             if m.get("role") == "tool_log":
                 lines.append(
                     f"**工具调用：{m.get('name', '')}**\n\n"
-                    f"```\n{m.get('args', '')}\n```\n\n"
-                    f"→ {m.get('result', '')}\n")
+                    f"```\n{self._export_safe(m.get('args', ''))}\n```\n\n"
+                    f"→ {self._export_safe(m.get('result', ''))}\n")
             elif m.get("role") == "audit_warn":
                 # v4.189 批③：自动核验警示
                 lines.append(f"> ⚠️ {m.get('content', '')}\n")
@@ -7435,8 +7435,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             if m.get("role") == "tool_log":
                 p = doc.add_paragraph()
                 p.add_run(f"工具调用：{m.get('name', '')}").bold = True
-                doc.add_paragraph(str(m.get('args', ''))).style = "No Spacing"
-                doc.add_paragraph(f"→ {m.get('result', '')}")
+                doc.add_paragraph(self._export_safe(m.get('args', ''))).style = "No Spacing"
+                doc.add_paragraph(f"→ {self._export_safe(m.get('result', ''))}")
             elif m.get("role") == "audit_warn":
                 # v4.189 批③：自动核验警示
                 p = doc.add_paragraph()
@@ -8176,6 +8176,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._audit_claim_evidence()
         # v4.196 批⑬：语气—证据等级匹配——管「没编造但说得太满」那一半。
         self._audit_tone_evidence()
+        self._commit_staged_memory(w)   # v4.334.0 P1-14：核验全跑完才提交自动记忆
         self._clear_tool_progress()
         # v4.291.0：任务收口 —— 挑出最终答复、卡头落终态、重摆一次 DOM，
         # 让正式回答从折叠执行记录里浮出来。

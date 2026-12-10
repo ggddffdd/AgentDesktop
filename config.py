@@ -77,7 +77,7 @@ def is_under_app_dir(path):
 PRODUCTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
 
 # ---------- 版本 ----------
-APP_VERSION = "v4.333.0"
+APP_VERSION = "v4.334.0"
 APP_BUILD_DATE = "2026-12-11"
 
 # ---------- DeepSeek 错峰窗口（唯一配置处）----------
@@ -1131,6 +1131,7 @@ DEFAULT_CONFIG = {
     "orch_trace_auto_refine": True,  # v4.84(热修15·A)：达阈值后保守自动提炼经验库笔记（默认开，知识层软自进化闭环）
     "orch_trace_max": 200,  # v4.83(D)：轨迹文件最大条数（超出裁最旧）
     "skills_pending_dir": os.path.join(USER_DATA_DIR, "skills_pending"),  # v4.84(热修15·B)：模型自动创建的技能先落此「待审核」目录，审核通过才进 skills/
+    "_mig_v4334_mcp_root": False,  # v4.334 迁移标记：老配置里仍是旧默认 ~/Documents 的文件服务器根目录，一次性收窄到产物目录
     "_mig_v484_self_evolve": False,  # v4.84 迁移标记：一次性把存量配置的 orch_trace_auto_refine 翻成 True
     "mcp_servers": [
         {
@@ -1832,6 +1833,49 @@ def load_skills():
     return result
 
 
+# ============================================================
+# v4.334.0：老用户 MCP 文件服务器根目录迁移
+# ============================================================
+# v4.333 只把**新装**默认根目录从 ~/Documents 收窄到产物目录；已有 config.json 的
+# 老用户仍是 ~/Documents（包含本程序数据目录：config.json 里全部 API Key、会话、记忆）。
+# 这里只迁「一字未改的旧默认」：args 恰好是 [-y, server-filesystem, ~/Documents]
+# （~/Documents 也认展开后的绝对路径）。加了别的目录、换了目录、换了参数的，一律不动。
+# 迁移只做一次（标记置位后不再翻）：用户之后手动改回 ~/Documents 也尊重。
+_MCP_FS_PKG = "@modelcontextprotocol/server-filesystem"
+
+
+def _is_old_default_docs(arg):
+    if not isinstance(arg, str) or not arg.strip():
+        return False
+    try:
+        def _norm(p):
+            return os.path.normcase(os.path.normpath(os.path.abspath(os.path.expanduser(p))))
+        return _norm(arg.strip()) == _norm(os.path.join("~", "Documents"))
+    except Exception:
+        return False
+
+
+def _migrate_mcp_default_root(cfg):
+    """把仍是旧默认根目录的文件服务器改到 PRODUCTS_DIR。返回改了几项；原地修改 cfg。"""
+    n = 0
+    try:
+        servers = cfg.get("mcp_servers") if isinstance(cfg, dict) else None
+        if not isinstance(servers, list):
+            return 0
+        for srv in servers:
+            if not isinstance(srv, dict):
+                continue
+            args = srv.get("args")
+            if (isinstance(args, list) and len(args) == 3 and args[0] == "-y"
+                    and args[1] == _MCP_FS_PKG and _is_old_default_docs(args[2])):
+                srv["args"] = ["-y", _MCP_FS_PKG, PRODUCTS_DIR]
+                n += 1
+    except Exception as e:
+        log.warning("MCP 根目录迁移检查失败（已忽略）: %s", e)
+        return 0
+    return n
+
+
 def load_config():
     """Read config; auto-create with defaults on first run.
 
@@ -1916,6 +1960,17 @@ def load_config():
             save_config(cfg)
         except Exception as e:
             log.warning("load_config 迁移落盘失败: %s", e)
+
+    # v4.334.0：老用户文件服务器根目录 ~/Documents → 产物目录（只迁一字未改的旧默认、只迁一次）
+    if not cfg.get("_mig_v4334_mcp_root", False):
+        _n = _migrate_mcp_default_root(cfg)
+        cfg["_mig_v4334_mcp_root"] = True
+        if _n:
+            log.info("文件工具的可见范围已从「文档」收窄到产物目录（%d 项）", _n)
+        try:
+            save_config(cfg)
+        except Exception as e:
+            log.warning("load_config MCP 根目录迁移落盘失败: %s", e)
 
     return cfg
 

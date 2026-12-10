@@ -115,6 +115,46 @@ class ChatAuditMixin:
             self.store.active().messages.append(self._audit_warn_record(warn))
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
+    # ---------- v4.334.0 P1-14 收尾：自动记忆在核验之后才提交 ----------
+    MEMORY_HOLD_REASON = "本轮回答有 %d 处没通过自动核验，自动提取的记忆先放待确认区"
+
+    def _round_critical_warns(self):
+        """当前会话里，最后一条用户消息之后的 critical 核验警示条数。"""
+        msgs = self.store.active().messages
+        n = 0
+        for m in reversed(msgs or []):
+            if not isinstance(m, dict):
+                continue
+            if m.get("role") == "user" and not m.get("_internal"):
+                break
+            if (m.get("role") == "audit_warn"
+                    and str(m.get("warn_severity") or "critical") == "critical"):
+                n += 1
+        return n
+
+    def _commit_staged_memory(self, worker=None):
+        """_on_agent_done 在全部回答审计跑完后调：提交本轮暂存的自动记忆。
+
+        本轮有 critical 警示 → 原本能直接入库的也转待确认（不丢，等人点头）；
+        读不到核验结果 → 同样转待确认（fail-closed）。返回 hold 原因（"" = 正常写入；
+        None = 没有暂存）。
+        """
+        w = worker if worker is not None else getattr(self, "_agent_worker", None)
+        staged = getattr(w, "_memory_staged", None) if w is not None else None
+        if not staged:
+            return None
+        w._memory_staged = None
+        try:
+            n = self._round_critical_warns()
+            hold = (self.MEMORY_HOLD_REASON % n) if n else ""
+        except Exception:
+            hold = "核验结果读取失败，自动提取的记忆先放待确认区"
+        try:
+            w._commit_remember(staged, hold_reason=hold)
+        except Exception:
+            pass
+        return hold
+
     def _audit_warn_record(self, warn, severity="critical"):
         """v4.291.0：警示统一落「执行记录」；critical 才在最终答复旁突出显示。
 

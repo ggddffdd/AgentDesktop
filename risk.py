@@ -427,6 +427,38 @@ def egress_payload_reason(url):
     return ""
 
 
+# v4.334.0 P1-17 收尾：搜索词也是出口（发给 Brave / Serper / 搜索引擎）。
+# 网页注入同样能让模型 web_search("<刚读到的密钥>")；查询词本该很短，长串 / 密钥样 /
+# 大段编码数据一律要人点头。搜索量大，只在命中时才进审计账本。
+EGRESS_QUERY_TOOLS = frozenset({"web_search"})
+EGRESS_SEARCH_MAX = 300        # 搜索词超过就问
+
+
+def egress_query_reason(query):
+    """搜索词像不像夹带了数据。像 → 返回原因；不像 → ""。纯字符串判断。"""
+    s = query if isinstance(query, str) else ("" if query is None else str(query))
+    s = s.strip()
+    if not s:
+        return ""
+    if _EGRESS_SECRET_RE.search(s):
+        return "搜索词里有疑似密钥 / 令牌"
+    if len(s) > EGRESS_SEARCH_MAX:
+        return "搜索词过长（%d 字符）" % len(s)
+    if _EGRESS_BLOB_RE.search(s):
+        return "搜索词里有一大段编码数据"
+    return ""
+
+
+def egress_reason(name, args):
+    """统一出口判定：web_fetch 看网址，web_search 看搜索词；其它工具返回 ""。"""
+    a = args if isinstance(args, dict) else {}
+    if name in EGRESS_AUDIT_TOOLS:
+        return egress_payload_reason(a.get("url"))
+    if name in EGRESS_QUERY_TOOLS:
+        return egress_query_reason(a.get("query"))
+    return ""
+
+
 def task_risk_level(text):
     """给一段任务描述（通常是首条用户原话）判定任务风险等级。
 

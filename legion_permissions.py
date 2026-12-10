@@ -52,6 +52,7 @@ from permissions import PermissionEngine
 from risk import (RiskClass, classify, ALWAYS_CONFIRM, command_danger_level,
                   task_risk_level, TASK_CONFIRM_LEVELS)
 from risk import EGRESS_AUDIT_TOOLS  # v4.324.0 P1-17：联网读取两本账同口径都记
+from risk import EGRESS_QUERY_TOOLS, egress_reason  # v4.334.0 P1-17 收尾：成员外泄也要人点头
 
 # 军团里明确禁止的命令模式（即便本波已放行也不放）——危险且不可逆。
 # 注意：这是"最低底线"，不是完整防护；真正的边界是路径作用域 + 授权。
@@ -292,6 +293,9 @@ class LegionPermissionAdapter:
         if risk != RiskClass.READ or tool in EGRESS_AUDIT_TOOLS:
             self._audit(tool, args, dec, role=role, wave=wave,
                         by="user" if dec.rule == "grant" else "engine")
+        elif tool in EGRESS_QUERY_TOOLS and egress_reason(tool, args):
+            # v4.334.0：被判夹带数据的搜索（不论最后放没放行）也落账
+            self._audit(tool, args, dec, role=role, wave=wave, by="engine")
         return dec
 
     def _decide(self, tool, args, risk, wave) -> LegionDecision:
@@ -302,6 +306,17 @@ class LegionPermissionAdapter:
                 if p and not self._in_scope(p):
                     return LegionDecision(
                         False, f"读取超出工作区范围（{p}），已阻止", "scope")
+            # v4.334.0 P1-17 收尾：成员的 web_fetch 网址 / web_search 搜索词像夹带数据
+            # → 与主对话同规则（risk.egress_reason），走二次确认；点过且参数没变才放行
+            try:
+                _why = egress_reason(tool, args)
+            except Exception as e:
+                _why = "外泄判定异常：%s" % e      # fail-closed
+            if _why and not self._is_reconfirmed(tool, args, wave):
+                return LegionDecision(
+                    False,
+                    f"'{tool}' 要发出去的内容看起来夹带了数据（{_why}），需人工确认",
+                    "egress_payload", needs_auth=True, needs_reconfirm=True)
             return LegionDecision(True, "只读操作", "read")
 
         # ② EXTERNAL：白名单是硬围栏（先于任何信任/授权）

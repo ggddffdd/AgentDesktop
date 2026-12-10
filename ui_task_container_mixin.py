@@ -125,6 +125,23 @@ def export_who(m):
     return EXPORT_WHO.get(role, "系统记录")
 
 
+def export_safe(value):
+    """v4.334.0：导出里的工具参数 / 结果脱敏（本机路径、用户名、机器名、IP、密钥）。
+
+    与发给模型的出口同一套规则（tool_contract.sanitize_for_model），不另抄词表。
+    脱敏失败按「不导出原文」处理，宁可少写不可外泄。
+    """
+    s = value if isinstance(value, str) else ("" if value is None else str(value))
+    if not s:
+        return ""
+    try:
+        from tool_contract import sanitize_for_model
+        out = sanitize_for_model(s)
+        return out if isinstance(out, str) else "（内容未导出：脱敏失败）"
+    except Exception:
+        return "（内容未导出：脱敏失败）"
+
+
 def warn_is_critical(m):
     return (m.get("role") == "audit_warn"
             and m.get(SEVERITY_KEY) == "critical")
@@ -352,6 +369,10 @@ class TaskContainerMixin:
                 r'border-radius:6px;padding:0 4px;">\g<0></span>',
                 parts[i], flags=re.IGNORECASE)
         return "".join(parts)
+
+    def _export_safe(self, value):
+        """导出用的工具记录脱敏（v4.334.0）。"""
+        return export_safe(value)
 
     def _export_who(self, m):
         """导出用的署名（v4.333.0）。"""

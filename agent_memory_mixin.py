@@ -158,6 +158,22 @@ class AgentMemoryMixin:
         if not results:
             return
 
+        # v4.334.0 P1-14 收尾：自动记忆提取发生在回答审计**之前**（审计在界面线程的
+        # _on_agent_done 里跑），所以以前被审计标成「疑似编造」的内容，此时早已落库。
+        # 宿主能在审计之后提交（有 _commit_staged_memory）→ 先暂存，等它决定；
+        # 没有这个能力的调用方（测试替身 / 无界面运行）照旧当场写。
+        if callable(getattr(mw, "_commit_staged_memory", None)):
+            self._memory_staged = results
+            self._emit_status("长期记忆已提取，等回答核验完再写入")
+            return
+        self._commit_remember(results)
+
+    def _commit_remember(self, results, hold_reason=""):
+        """把准入关结论落库。hold_reason 非空 → 原本 admit 的也只进待确认区（v4.334.0）。"""
+        if hold_reason:
+            results = [dict(v, decision="pending", reason=hold_reason)
+                       if isinstance(v, dict) and v.get("decision") == "admit" else v
+                       for v in (results or [])]
         count = 0
         for v in results:
             decision = v.get("decision")

@@ -42,6 +42,7 @@ test_director_project_isolation.py
 test_director_recover.py
 test_director_stop_clips_270.py
 test_dist_hygiene.py
+test_egress_query_334.py
 test_empty_state_206.py
 test_empty_state_207.py
 test_empty_state_208.py
@@ -52,6 +53,7 @@ test_exec_single_entry_295.py
 test_exec_state_294.py
 test_exec_tool_gate_219.py
 test_execution_settle_309.py
+test_export_redact_334.py
 test_export_roles_333.py
 test_fail_log_tts_257.py
 test_focus_chrome_264.py
@@ -96,11 +98,13 @@ test_legion_ui_polish_252.py
 test_legion_ux_269.py
 test_log_redirect_hyg.py
 test_mcp_guard_306.py
+test_mcp_migrate_334.py
 test_mcp_root_333.py
 test_memory_changelog_319.py
 test_memory_context_296.py
 test_memory_db_heal_314.py
 test_memory_gate_196.py
+test_memory_hold_334.py
 test_memory_injection_320.py
 test_memory_merge_319.py
 test_memory_metadata.py
