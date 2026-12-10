@@ -70,6 +70,7 @@ _perturb_p0_resume_guards_322.py
 _perturb_p1_boundary_audit_324.py
 _perturb_p1_completion_328.py
 _perturb_p1_guard_304.py
+_perturb_p1_mcp_contract_329.py
 _perturb_p1_node_outcome_327.py
 _perturb_p1_outcome_ext_326.py
 _perturb_p1_schema_outcome_325.py

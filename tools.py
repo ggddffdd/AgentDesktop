@@ -1254,6 +1254,8 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
     _tr = ToolResult.from_legacy((result_str, deliverables, schedule),
                                  ok=(False if _mcp_exc is not None else None),
                                  name=name, args=args)
+    if isinstance(result_str, ToolResult):   # v4.329.0：MCP 结局契约（结构化成败）
+        _tr = result_str
     _trace_fetch(name, args, _tr.msg, ok=_tr.ok)
     # v4.256.0（P1-1）：同上，MCP/兜底分支出口同样走「路径 + 凭据」双脱敏
     _tr.msg = sanitize_for_model(_tr.msg)
@@ -1271,18 +1273,57 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
     return _tr
 
 
+# v4.329.0：MCP 参数里像路径的字段，按 read_file 同一套敏感文件规则拦。
+# 默认启用的文件服务器根目录是 ~/Documents，本程序的 config.json（全部 api_key）、
+# sessions.json、记忆库都在 ~/Documents/小臭玩AI/ 下 —— 走 read_text_file 就能读到。
+_MCP_PATH_KEY_RE = re.compile(r"path|file|dir|folder|source|dest|target|uri|root", re.I)
+
+
+def _mcp_sensitive_arg(args, _depth=0):
+    """参数里有指向敏感文件的路径 → 返回「字段=文件名」；没有 → ""。"""
+    if _depth > 4 or not isinstance(args, dict):
+        return ""
+    for k, v in args.items():
+        pathish = bool(_MCP_PATH_KEY_RE.search(str(k)))
+        vals = v if isinstance(v, (list, tuple)) else [v]
+        for x in vals:
+            if pathish and isinstance(x, str) and _is_sensitive_file(x):
+                return "%s=%s" % (k, os.path.basename(x.replace("\\", "/")))
+            if isinstance(x, dict):
+                r = _mcp_sensitive_arg(x, _depth + 1)
+                if r:
+                    return r
+    return ""
+
+
 def _try_mcp_tool(name, args):
-    """尝试在已连接的 MCP 客户端中查找并调用工具"""
+    """尝试在已连接的 MCP 客户端中查找并调用工具。
+
+    v4.329.0：返回 ToolResult（成败按 MCP 协议结构判定，见 mcp_client.mcp_result_outcome）；
+    客户端没有 call_tool_result（测试桩等）时退回旧的 call_tool 文本。
+    """
     import config as config_mod
     for client in config_mod.mcp_clients:
         for t in client.tools:
             if t.get("function", {}).get("name") == name:
                 log.info("路由 MCP 工具 [%s] -> MCP 服务器 [%s]", name, client.name)
+                _blk = _mcp_sensitive_arg(args)
+                if _blk:
+                    log.warning("MCP 工具 %s 参数指向敏感文件，已阻止：%s", name, _blk)
+                    return ToolResult.fail(
+                        "已阻止：MCP 工具 %s 的参数指向敏感文件（%s），禁止读写。" % (name, _blk),
+                        error_code="SENSITIVE_PATH")
+                _structured = getattr(client, "call_tool_result", None)
                 try:
+                    if callable(_structured):
+                        _msg, _ok, _code = _structured(name, args)
+                        return ToolResult(ok=bool(_ok), msg=_msg, verified=True,
+                                          error_code=None if _ok else (_code or "MCP_FAILED"))
                     return client.call_tool(name, args)
                 except Exception as e:
-                    return f"MCP 工具 [{name}] 调用异常：{e}"
-    return f"未知工具：{name}"
+                    return ToolResult.fail(f"MCP 工具 [{name}] 调用异常：{e}",
+                                           error_code="MCP_CALL_EXC")
+    return ToolResult.fail(f"未知工具：{name}", error_code="UNKNOWN_TOOL")
 
 
 # ============ 各工具函数 ============

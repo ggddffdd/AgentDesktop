@@ -832,6 +832,8 @@ def validate_for_tool(name: str, args):
     if ent is None:
         der = derived_tool_schema(name)
         if der is None:
+            der = mcp_derived_schema(name)   # v4.329.0：MCP 工具按 inputSchema 校验
+        if der is None:
             return (dict(args) if isinstance(args, dict) else args), None
         return _validate_derived(args, der)
     return _validate_args(args, ent[0], unknown=ent[1])
@@ -897,6 +899,47 @@ def derived_tool_schema(name):
     if not name or name in _TOOL_SCHEMAS:
         return None
     return _load_derived_schemas().get(name)
+
+
+def _specs_from_params(params, skip_required=False):
+    """JSON schema（parameters / inputSchema）→ 派生校验规格（只校验不改值）。"""
+    params = params if isinstance(params, dict) else {}
+    props = params.get("properties") or {}
+    props = props if isinstance(props, dict) else {}
+    req = [] if skip_required else list(params.get("required") or [])
+    specs = []
+    for k, v in props.items():
+        v = v if isinstance(v, dict) else {}
+        sp = {"key": k, "type": v.get("type"), "required": k in req}
+        if isinstance(v.get("enum"), list) and v["enum"]:
+            sp["enum"] = list(v["enum"])
+        specs.append(sp)
+    for k in req:
+        if k not in props:
+            specs.append({"key": k, "type": None, "required": True})
+    return specs
+
+
+def mcp_derived_schema(name):
+    """v4.329.0：MCP 工具按服务器给的 inputSchema 派生校验规格；不是 MCP 工具 → None。
+
+    内置工具（显式登记或 TOOL_DEFS 里有）优先，同名 MCP 定义不参与。不缓存：
+    MCP 在后台连接，工具表会变。只看已经导入的 config（不在这里触发导入）。
+    """
+    if not name or name in _TOOL_SCHEMAS or name in _load_derived_schemas():
+        return None
+    try:
+        import sys as _sys
+        _cfg = _sys.modules.get("config")
+        clients = list(getattr(_cfg, "mcp_clients", None) or [])
+    except Exception:
+        return None
+    for c in clients:
+        for t in getattr(c, "tools", None) or []:
+            fn = (t or {}).get("function") if isinstance(t, dict) else None
+            if isinstance(fn, dict) and fn.get("name") == name:
+                return _specs_from_params(fn.get("parameters"))
+    return None
 
 
 def schema_coverage(names):

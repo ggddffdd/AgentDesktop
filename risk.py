@@ -171,11 +171,37 @@ def _policy(name):
     return v, None, False
 
 
+# ============================================================
+# v4.329.0：MCP 工具的风险档按服务器的标注定，不吃内置前缀兜底
+# ============================================================
+# 原状：MCP 工具没有显式登记，classify 落到下面的前缀兜底 —— 默认启用的
+# 文件服务器里，read_text_file / read_media_file / read_multiple_files 因为以
+# 「read_」开头被判 READ，任何模式免确认、不进审计，还绕过了 read_file 的敏感
+# 文件拦截；list_directory / search_files 等名字不在前缀表里，判 EXTERNAL 直接拒。
+# 现在：只读（readOnlyHint 为 True 且不触达外部）→ READ；其余一律 EXTERNAL
+# （与改前对写类工具的处理一致：要进外发白名单才放行）。内置工具（RISK_MAP 有
+# 显式声明）永远优先，MCP 同名工具改不了它的档位。
+_MCP_TOOL_RISK = {}
+
+
+def register_mcp_tool_risk(name, read_only):
+    """登记一个 MCP 工具的风险档（config.init_mcp_clients 调用）。"""
+    if not name or RISK_MAP.get(name) is not None:
+        return
+    _MCP_TOOL_RISK[name] = RiskClass.READ if read_only else RiskClass.EXTERNAL
+
+
+def clear_mcp_tool_risk():
+    _MCP_TOOL_RISK.clear()
+
+
 def classify(name):
     """返回工具风险档，未知工具默认 EXTERNAL（最严格、需确认）。"""
     risk, _tier, _hard = _policy(name)
     if risk is not None:
         return risk
+    if name in _MCP_TOOL_RISK:   # v4.329.0：MCP 工具按服务器标注定档，不走前缀兜底
+        return _MCP_TOOL_RISK[name]
     # 前缀兜底（动态扩展工具）
     if (name.startswith(("browser_", "app_", "mouse_", "keyboard_",
                          "window_focus", "process_kill", "process_start",

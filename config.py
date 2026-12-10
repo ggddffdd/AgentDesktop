@@ -77,7 +77,7 @@ def is_under_app_dir(path):
 PRODUCTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
 
 # ---------- 版本 ----------
-APP_VERSION = "v4.328.0"
+APP_VERSION = "v4.329.0"
 APP_BUILD_DATE = "2026-12-10"
 
 # ---------- DeepSeek 错峰窗口（唯一配置处）----------
@@ -1950,6 +1950,22 @@ mcp_clients = []
 mcp_init_attempted = False
 mcp_skip_hints = []
 
+def _register_mcp_risk(client):
+    """v4.329.0：把一个 MCP 服务器的工具登记进 risk（只读 → READ，其余 → EXTERNAL）。"""
+    try:
+        import risk as _risk
+        _ro = getattr(client, "tool_read_only", None)
+        for _t in getattr(client, "tools", None) or []:
+            _n = ((_t or {}).get("function") or {}).get("name")
+            if _n:
+                _risk.register_mcp_tool_risk(_n, bool(_ro(_n)) if callable(_ro) else False)
+    except Exception as e:
+        log.warning("外部工具风险登记失败（按最保守处理）: %s", e)
+
+
+_MCP_DUP_WARNED = set()
+
+
 def init_mcp_clients(cfg, force=False, budget=None):
     """遍历 cfg["mcp_servers"]，为每个 enabled: true 的服务器创建 McpClient 并启动。
     收集所有 MCP 工具定义存入每个 client.tools。
@@ -1965,6 +1981,11 @@ def init_mcp_clients(cfg, force=False, budget=None):
     mcp_init_attempted = True
     mcp_skip_hints = []
     mcp_clients = []
+    try:  # v4.329.0：重新初始化时清掉上一批 MCP 工具的风险登记
+        import risk as _risk
+        _risk.clear_mcp_tool_risk()
+    except Exception:
+        pass
     servers = cfg.get("mcp_servers", [])
     if not servers:
         return
@@ -1994,6 +2015,7 @@ def init_mcp_clients(cfg, force=False, budget=None):
         )
         if client.start(timeout=budget):
             mcp_clients.append(client)
+            _register_mcp_risk(client)   # v4.329.0：按服务器标注给每个工具定风险档
             log.info("外部工具 [%s] 已接上，提供 %d 个能力", name, len(client.tools))
         else:
             hint = "外部工具「%s」这次没连上，已跳过。不影响聊天。" % name
@@ -2048,8 +2070,22 @@ def get_all_tools(cfg):
     if gaps:
         log.error("工具一致性硬失败: %s", gaps)
         raise RuntimeError("工具登记不一致: " + ", ".join(gaps))
+    # v4.329.0：MCP 工具与内置工具（或另一个 MCP 服务器）同名时不再并入。
+    # 执行时注册表优先，同名的 MCP 工具本来就调不到；并入只会让工具表里出现两份
+    # 同名定义（全量模式下发给模型，有的通道直接 400），或让模型看到 MCP 版的参数、
+    # 实际跑的却是内置版。默认启用的文件服务器就有 read_file / write_file 两个同名。
+    _seen = {((t or {}).get("function") or {}).get("name") for t in tools}
     for client in mcp_clients:
-        tools.extend(client.tools)
+        for _t in client.tools:
+            _n = ((_t or {}).get("function") or {}).get("name")
+            if _n in _seen:
+                if (client.name, _n) not in _MCP_DUP_WARNED:
+                    _MCP_DUP_WARNED.add((client.name, _n))
+                    log.warning("外部工具 [%s] 的「%s」与已有工具同名，已忽略（用已有的那个）",
+                                client.name, _n)
+                continue
+            _seen.add(_n)
+            tools.append(_t)
     # v4.111 工具白名单过滤（空=全开，行为零变化）。放在 MCP 合并**之后**，
     # 这样 MCP 工具也一起受控——它们同样按字符算钱。
     return _filter_enabled_tools(tools, cfg)

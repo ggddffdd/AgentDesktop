@@ -114,6 +114,7 @@ test_p0p1_runcmd_fix_186.py
 test_p1_boundary_audit_324.py
 test_p1_completion_328.py
 test_p1_guard_304.py
+test_p1_mcp_contract_329.py
 test_p1_node_outcome_327.py
 test_p1_outcome_ext_326.py
 test_p1_schema_outcome_325.py

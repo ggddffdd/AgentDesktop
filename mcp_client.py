@@ -22,6 +22,67 @@ log = logging.getLogger("dsdesktop")
 STDERR_TAIL_LIMIT = 64 * 1024
 
 
+# ============================================================
+# v4.329.0：MCP 结局契约（tools/call 的成败按协议结构判定，不看文案）
+# ============================================================
+# 原 call_tool 只返回一段文字，成败交给 tool_contract._infer_ok 猜：
+#   · result.isError == true（工具自己报错，如 ENOENT / Access denied）文案里没有
+#     「失败 / 错误」→ 判成功；
+#   · content 为空（create_directory / write_file 这类写工具正常就不回内容）返回
+#     「MCP 工具 [x] 返回空结果」→ 命中失败前缀「MCP 工具」→ 判失败，模型以为没写成、
+#     再写一次；
+#   · 正常读到的正文里含「失败」→ 判失败。
+# call_tool 保持原样（tests/test_mcp_guard_306 C3 直接调它），新增 call_tool_result。
+def mcp_result_outcome(tool_name, result):
+    """tools/call 的 JSON-RPC 响应 → (给模型的文本, ok, error_code)。纯函数。"""
+    name = str(tool_name or "?")
+    if result is None:
+        return ("MCP 工具 [%s] 没有响应（超时或连接已断）；请求可能已在服务器端执行，"
+                "重试前先核实结果" % name, False, "MCP_NO_RESPONSE")
+    if not isinstance(result, dict):
+        return ("MCP 工具 [%s] 返回的响应格式不对" % name, False, "MCP_BAD_RESPONSE")
+    if "error" in result:
+        return ("MCP 工具 [%s] 调用失败：%s" % (name, result.get("error")), False, "MCP_RPC_ERROR")
+    body = result.get("result")
+    body = body if isinstance(body, dict) else {}
+    content = body.get("content")
+    content = content if isinstance(content, list) else []
+    texts, others = [], {}
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        typ = str(item.get("type") or "?")
+        if typ == "text":
+            texts.append(str(item.get("text") or ""))
+            continue
+        if typ == "resource":
+            res = item.get("resource")
+            if isinstance(res, dict) and res.get("text") is not None:
+                texts.append(str(res.get("text")))
+                continue
+        others[typ] = others.get(typ, 0) + 1
+    if not any(t.strip() for t in texts) and body.get("structuredContent") is not None:
+        try:
+            texts.append(json.dumps(body.get("structuredContent"), ensure_ascii=False))
+        except Exception:
+            texts.append(str(body.get("structuredContent")))
+    text = "\n".join(texts).strip()
+    note = ""
+    if others:
+        note = "（另有非文本内容：%s，本程序不展示）" % "、".join(
+            "%s ×%d" % (k, v) for k, v in sorted(others.items()))
+    if body.get("isError") is True:
+        return ("MCP 工具 [%s] 报告执行出错：%s%s" % (name, text or "（没有给出原因）",
+                                               ("\n" + note) if note else ""),
+                False, "MCP_TOOL_ERROR")
+    if not text:
+        if others:
+            return ("MCP 工具 [%s] 已执行完成，只返回了非文本内容（%s），本程序不展示" % (
+                name, "、".join("%s ×%d" % (k, v) for k, v in sorted(others.items()))), True, None)
+        return ("MCP 工具 [%s] 已执行完成，没有返回内容" % name, True, None)
+    return (text + (("\n\n" + note) if note else ""), True, None)
+
+
 def _looks_like_path(text):
     """参数像不像一个本机路径（排除 -y 和包名）。"""
     if not text or text.startswith("-"):
@@ -69,6 +130,7 @@ class McpClient:
         self.cwd = cwd
         self.process = None
         self.tools = []               # 从服务器获取的工具列表（OpenAI function calling 格式）
+        self.tool_annotations = {}    # v4.329.0：{工具名: MCP ToolAnnotations}（readOnlyHint 等）
         self._request_id = 0
         self._pending = {}
         self._lock = threading.Lock()
@@ -162,6 +224,9 @@ class McpClient:
             required = input_schema.get("required")
             if required:
                 parameters["required"] = required
+            # v4.329.0：保留 annotations（风险分级用；不发给模型）
+            ann = t.get("annotations")
+            self.tool_annotations[t.get("name", "")] = ann if isinstance(ann, dict) else {}
             converted.append({
                 "type": "function",
                 "function": {
@@ -171,6 +236,24 @@ class McpClient:
                 },
             })
         return converted
+
+    def tool_read_only(self, tool_name):
+        """v4.329.0：服务器把这个工具声明为只读、且不触达外部世界吗？
+
+        只有 readOnlyHint 为 True、openWorldHint 不为 True 才算。没写标注 → False
+        （按最保守处理）。标注是服务器自报的提示，所以它只用来决定「要不要确认」，
+        敏感路径拦截与不可信边界照样生效。
+        """
+        ann = self.tool_annotations.get(tool_name) or {}
+        return ann.get("readOnlyHint") is True and ann.get("openWorldHint") is not True
+
+    def call_tool_result(self, tool_name, arguments):
+        """v4.329.0：调用 MCP 工具，返回 (文本, ok, error_code)，成败按协议结构判定。"""
+        result = self._send_request("tools/call", {
+            "name": tool_name,
+            "arguments": arguments,
+        })
+        return mcp_result_outcome(tool_name, result)
 
     def call_tool(self, tool_name, arguments):
         """调用 MCP 工具，返回结果字符串"""
