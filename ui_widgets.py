@@ -449,9 +449,20 @@ class ConfirmDialog(ThemedDialog):
         lay.addWidget(self._trust)
         self._list = QLabel("")
         self._list.setWordWrap(True)
-        self._list.setVisible(False)
-        self._list.setStyleSheet(label_body() + "line-height:1.55;")
-        lay.addWidget(self._list)
+        # v4.330.0：确认内容一律当纯文本 —— 要写入的 HTML / Markdown 不会被当富文本渲染，
+        # 差异预览可能很长，放进滚动区，对话框不会撑出屏幕。
+        self._list.setTextFormat(Qt.PlainText)
+        self._list.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._list.setStyleSheet(label_body() + "line-height:1.55;"
+                                 "font-family:Consolas,'Microsoft YaHei UI',monospace;")
+        self._detail.setTextFormat(Qt.PlainText)
+        self._list_box = QScrollArea()
+        self._list_box.setWidgetResizable(True)
+        self._list_box.setMaximumHeight(380)
+        self._list_box.setStyleSheet(scroll_transparent())
+        self._list_box.setWidget(self._list)
+        self._list_box.setVisible(False)
+        lay.addWidget(self._list_box)
         row = QHBoxLayout()
         row.addStretch(1)
         no = QPushButton("取消")
@@ -486,7 +497,7 @@ class ConfirmDialog(ThemedDialog):
             lines.append(line)
         self._title.setText(title or "请确认这些操作")
         self._list.setText("\n\n".join(lines) if lines else "")
-        self._list.setVisible(bool(lines))
+        self._list_box.setVisible(bool(lines))
         self._detail.setText("允许后才会做。")
         self.adjustSize()
 

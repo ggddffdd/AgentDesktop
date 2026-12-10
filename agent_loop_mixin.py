@@ -29,7 +29,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.329.0"
+VERSION = "v4.330.0"
 
 
 class AgentLoopMixin(object):

@@ -422,7 +422,9 @@ if os.path.isfile(FIXTURE):
             ('QPushButton', '{"background": "#1A73E8", "border": "none", "border-radius": "17px", "color": "#FFFFFF", "font-size": "16px", "font-weight": "600"}'): 1,
         }),
         "ui_widgets.py": collections.Counter({
-            ("", '{"color": "#202124", "font-size": "13px", "line-height": "1.55"}'): 1,
+            # v4.330.0：ConfirmDialog._list 加等宽字体（纯文本差异预览），旧 line-height 词条被带
+            # font-family 的新词条替换；只是换样式串， Still 走既有 THEME token，无写死色值。
+            ("", '{"color": "#202124", "font-family": "Consolas,\'Microsoft YaHei UI\',monospace", "font-size": "13px", "line-height": "1.55"}'): 1,
         }),
     }
 
@@ -471,7 +473,8 @@ if os.path.isfile(FIXTURE):
             ('', '{"background": "transparent", "color": "#202124", "font-size": "20px", "font-weight": "700"}'): 1,
             ('', '{"background": "transparent", "color": "#5F6368", "font-size": "12px"}'): 1,
             ('QFrame#workspaceCard', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "12px"}'): 1,
-            ('QScrollArea', '{"background": "transparent", "border": "none"}'): 1,
+            # v4.330.0：ConfirmDialog 确认内容放进 _list_box 滚动区，透明滚动区实例 +1（1→2）。
+            ('QScrollArea', '{"background": "transparent", "border": "none"}'): 2,
             ('QPushButton', '{"background": "#1A73E8", "border": "none", "border-radius": "10px", "color": "#FFFFFF", "font-size": "13px", "font-weight": "600", "padding": "0 16px"}'): 1,
             ('', '{"QPushButton": "focus"}'): 1,
             ('QPushButton:focus', '{"border": "2px solid #FFFFFF"}'): 1,
@@ -669,7 +672,8 @@ def _scan_scroll(src_dir):
 _raw_scroll, _n_scroll = _scan_scroll(ROOT)
 check("F1 透明滚动区裸写残留 == 0", _raw_scroll == 0, f"实测残留 {_raw_scroll}")
 # v4.301.0：导演台/设置两处独立滚动区收进共享骨架（14 - 2 + 1 = 13）。
-check("F2 scroll_transparent 调用点 == 13", _n_scroll == 13, f"实测 {_n_scroll}")
+# v4.330.0：ConfirmDialog 确认内容滚动区新增 1 处（13 + 1 = 14）。
+check("F2 scroll_transparent 调用点 == 14", _n_scroll == 14, f"实测 {_n_scroll}")
 _sr = dict(Q.iter_rules(tq.scroll_transparent())).get("QScrollArea", {})
 check("F3 scroll_transparent 输出属性集合正确",
       frozenset(_sr.items())

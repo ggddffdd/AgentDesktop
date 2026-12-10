@@ -1776,10 +1776,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
     @staticmethod
     def _confirm_text(name, args):
         """按工具类型生成友好的确认文案（覆盖所有需确认工具）。"""
-        if name == "write_file":
-            return "确认写入文件", (
-                f"路径：{args.get('path', '')}\n"
-                f"内容长度：{len(args.get('content', ''))} 字符")
+        if name == "write_file":  # v4.330.0：新建 / 覆盖 / 差异预览见 tools.write_file_preview
+            return "确认写入文件", tools.write_file_preview(
+                args.get("path", ""), args.get("content", ""))
         if name == "run_python":
             code = args.get("code", "")
             if command_danger_level(code):

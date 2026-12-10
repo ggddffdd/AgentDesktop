@@ -2147,6 +2147,146 @@ def tool_read_xlsx_json(app_dir, path, limit=0, sheet=""):
             pass
 
 
+# ============================================================
+# v4.330.0：写文件确认框预览 + 覆盖前自动备份（使用体验缺口 · 写文件）
+# ============================================================
+# 原状：确认框只写「路径 + 内容长度 N 字符」，用户看不到要写什么、会不会覆盖已有
+# 文件、改了哪几行；点了允许之后旧内容直接被替换，写错了没有任何退路。
+# 现在：确认框给出「新建 / 覆盖」、改动行数与差异（截到 40 行）、清空 / 大幅缩短的
+# 醒目提示；覆盖前把原文件复制到 工作区/.write_backups/，回执里写明备份位置。
+WRITE_PREVIEW_MAX_LINES = 40      # 确认框里最多展示多少行差异 / 内容
+WRITE_PREVIEW_LINE_CHARS = 160    # 每行最多多少字
+WRITE_PREVIEW_HEAD_LINES = 15     # 新建文件时展示开头几行
+WRITE_PREVIEW_READ_MAX = 2 * 1024 * 1024   # 原文件超过这么大就不读来比较
+WRITE_BACKUP_DIRNAME = ".write_backups"
+WRITE_BACKUP_KEEP = 50            # 只保留最近 50 份备份
+WRITE_BACKUP_MAX_BYTES = 20 * 1024 * 1024  # 原文件超过这么大就不备份
+
+
+def _wp_clip(line):
+    line = str(line).rstrip("\r\n")
+    if len(line) > WRITE_PREVIEW_LINE_CHARS:
+        return line[:WRITE_PREVIEW_LINE_CHARS] + "…"
+    return line
+
+
+def _wp_read_old(p):
+    """原文件 → (文本, 状态)。状态：new / dir / big / binary / unreadable / ok。"""
+    if not os.path.exists(p):
+        return None, "new"
+    if os.path.isdir(p):
+        return None, "dir"
+    try:
+        if os.path.getsize(p) > WRITE_PREVIEW_READ_MAX:
+            return None, "big"
+        with open(p, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None, "unreadable"
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None, "binary"
+    if "\x00" in text:
+        return None, "binary"
+    return text, "ok"
+
+
+def _wp_head(lines, total):
+    out = ["内容开头："]
+    out.extend("  " + _wp_clip(x) for x in lines[:WRITE_PREVIEW_HEAD_LINES])
+    if total > WRITE_PREVIEW_HEAD_LINES:
+        out.append("  …（共 %d 行，只显示前 %d 行）" % (total, WRITE_PREVIEW_HEAD_LINES))
+    return out
+
+
+def write_file_preview(path, content):
+    """write_file 确认框正文：写到哪、新建还是覆盖、改了什么。绝不抛异常。"""
+    try:
+        import difflib
+        content = content if isinstance(content, str) else ("" if content is None else str(content))
+        new_lines = content.splitlines()
+        p = os.path.abspath(os.path.join(WORKSPACE_DIR, str(path or "")))
+        out = ["路径：%s" % (path or ""), "实际位置：%s" % p]
+        if _is_sensitive_file(p):
+            out.append("⚠️ 这是本程序的受保护文件（配置 / 会话 / 记忆 / 密钥），写入会被拒绝，不展示原内容。")
+            return "\n".join(out)
+        old, st = _wp_read_old(p)
+        if st == "dir":
+            out.append("⚠️ 目标是一个文件夹，写入会失败。")
+            return "\n".join(out)
+        if st == "new":
+            out.append("新建文件：%d 字符，%d 行" % (len(content), len(new_lines)))
+            out.extend(_wp_head(new_lines, len(new_lines)))
+            return "\n".join(out)
+        if st != "ok":
+            why = {"big": "太大", "binary": "不是文本", "unreadable": "读不了"}.get(st, "无法读取")
+            out.append("覆盖已有文件（原文件%s，无法比较差异）；新内容 %d 字符，%d 行"
+                       % (why, len(content), len(new_lines)))
+            out.extend(_wp_head(new_lines, len(new_lines)))
+            out.append("原文件会先备份，写错了可以让我恢复。")
+            return "\n".join(out)
+        old_lines = old.splitlines()
+        if old == content:
+            out.append("内容与现有文件完全相同，写入后不会有任何变化。")
+            return "\n".join(out)
+        diff = list(difflib.unified_diff(old_lines, new_lines, "原文件", "新内容",
+                                         n=2, lineterm=""))[2:]
+        added = sum(1 for x in diff if x.startswith("+"))
+        removed = sum(1 for x in diff if x.startswith("-"))
+        out.append("覆盖已有文件：原 %d 字符 / %d 行 → 新 %d 字符 / %d 行（+%d 行，−%d 行）"
+                   % (len(old), len(old_lines), len(content), len(new_lines), added, removed))
+        if not content.strip():
+            out.append("⚠️ 新内容是空的，会清空这个文件。")
+        elif len(old_lines) >= 20 and len(new_lines) * 2 < len(old_lines):
+            out.append("⚠️ 新内容比原文件少了一半以上，请确认不是只写了其中一段。")
+        out.append("改动：")
+        out.extend("  " + _wp_clip(x) for x in diff[:WRITE_PREVIEW_MAX_LINES])
+        if len(diff) > WRITE_PREVIEW_MAX_LINES:
+            out.append("  …（还有 %d 行差异没显示）" % (len(diff) - WRITE_PREVIEW_MAX_LINES))
+        out.append("原文件会先备份，写错了可以让我恢复。")
+        return "\n".join(out)
+    except Exception as e:
+        log.warning("写文件预览生成失败（退回简要说明）: %s", e)
+        n = len(content) if isinstance(content, str) else 0
+        return "路径：%s\n内容长度：%d 字符" % (path or "", n)
+
+
+def _backup_before_overwrite(p):
+    """覆盖前把原文件复制到 工作区/.write_backups/。返回 (备份路径, 失败原因)。
+
+    原文件不存在 → ("", "")；太大 → ("", "原文件太大未备份")。备份失败不阻止写入
+    （用户已确认），但回执里如实说明。只保留最近 WRITE_BACKUP_KEEP 份。
+    """
+    if not os.path.isfile(p):
+        return "", ""
+    try:
+        if os.path.getsize(p) > WRITE_BACKUP_MAX_BYTES:
+            return "", "原文件太大，未备份"
+        bdir = os.path.join(WORKSPACE_DIR, WRITE_BACKUP_DIRNAME)
+        os.makedirs(bdir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        dst = os.path.join(bdir, "%s_%s" % (stamp, os.path.basename(p)))
+        shutil.copyfile(p, dst)
+        try:
+            shutil.copystat(p, dst)   # 修改时间等元数据，拷不过去不影响备份本身
+        except OSError:
+            pass
+        try:
+            olds = sorted(os.path.join(bdir, x) for x in os.listdir(bdir))
+            for x in olds[:-WRITE_BACKUP_KEEP]:
+                try:
+                    os.remove(x)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return dst, ""
+    except Exception as e:
+        log.warning("写入前备份失败 %s: %s", p, e)
+        return "", "原文件备份失败：%s" % e
+
+
 def tool_write_file(app_dir, path, content):
     if not path:
         return "未提供路径"
@@ -2172,6 +2312,7 @@ def tool_write_file(app_dir, path, content):
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(content)
+            _bk, _bk_err = _backup_before_overwrite(p)   # v4.330.0：覆盖前备份
             os.replace(tmp, p)
         except Exception:
             if os.path.exists(tmp):
@@ -2180,7 +2321,12 @@ def tool_write_file(app_dir, path, content):
                 except Exception:
                     pass
             raise
-        return f"已写入 {len(content)} 字符到 {p}"
+        _note = ""
+        if _bk:
+            _note = "（覆盖了已有文件，原文件已备份到 %s，需要时可以让我恢复）" % _bk
+        elif _bk_err:
+            _note = "（覆盖了已有文件；%s）" % _bk_err
+        return f"已写入 {len(content)} 字符到 {p}" + _note
     except Exception as e:
         return f"写入失败：{e}"
 
