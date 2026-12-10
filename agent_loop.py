@@ -49,7 +49,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.332.0"
+VERSION = "v4.333.0"
 
 # ============================================================
 # 阶段常量

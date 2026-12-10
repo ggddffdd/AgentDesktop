@@ -29,8 +29,8 @@ CASES = [
      '    if str(m.get("warn_severity") or "critical") != "critical":\n        return ""\n',
      '    pass  # 扰动：info 也回灌\n'),
     ('R3 先挂后裁（结论被削）', UM,
-     '    cleaned = _apply_audit_feedback(cleaned, _audit_notes)\n    cleaned = _repair_tool_pairs(cleaned)\n',
-     '    cleaned = _repair_tool_pairs(cleaned)\n'),
+     '    cleaned = _apply_audit_feedback(cleaned, _audit_notes)\n    cleaned = _apply_file_events(',
+     '    cleaned = _apply_file_events('),  # v4.333.0：锚点随文件改动记录的插入同步
     ('R4 不限条数', UM,
      '        lines.extend("- " + x for x in notes[:AUDIT_FEEDBACK_MAX])\n',
      '        lines.extend("- " + x for x in notes)  # 扰动：不限条数\n'),

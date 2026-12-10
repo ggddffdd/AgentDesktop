@@ -193,11 +193,39 @@ class FocusChromeMixin:
         if w is not None:
             w.setVisible(not w.isVisible())
 
+    def _keep_checklist_record(self, items):
+        """v4.333.0：任务收尾时把最终清单存进本轮会话，显示在回答下面，重开会话也在。
+
+        不盖任务章 → 不进折叠的执行记录，排在最终答复之后单独一行；
+        role=plan_checklist 不发给模型（_build_api_history 只收 user/assistant/tool）。
+        写进本轮钉住的会话（_agent_write_session），不写用户后来切到的会话。
+        """
+        try:
+            text = ui_focus.checklist_text(items, getattr(self, "_TOOL_NAME_MAP", None))
+            if not text:
+                return None
+            sess = None
+            pick = getattr(self, "_agent_write_session", None)
+            if callable(pick):
+                sess = pick()
+            if sess is None:
+                store = getattr(self, "store", None)
+                sess = store.active() if store is not None else None
+            if sess is None:
+                return None
+            rec = {"role": "plan_checklist", "content": text,
+                   "items": [dict(x) for x in items if isinstance(x, dict)]}
+            sess.messages.append(rec)
+            return rec
+        except Exception:
+            return None
+
     def _clear_tool_progress(self):
         self._tool_prog_state = {"total": 0, "done": 0, "running": "", "log": []}
         # v4.331.0：任务收尾时清单收起；还有没完成的项就提醒一句（不靠模型自述）
         _left = ui_focus.checklist_unfinished(getattr(self, "_plan_items", None),
                                               getattr(self, "_TOOL_NAME_MAP", None))
+        self._keep_checklist_record(getattr(self, "_plan_items", None))   # v4.333.0
         self._plan_items = []
         _lbl = getattr(self, "_plan_label", None)
         if _lbl is not None:
@@ -250,6 +278,10 @@ class FocusChromeMixin:
         if not preview:
             toast("没有找到这个文件的备份", kind="warn")
             return False
+        try:   # v4.333.0：恢复前记下备份时间，恢复后写进会话记录
+            _when = _tools._backup_time_label(_tools.latest_backup(path))
+        except Exception:
+            _when = ""
         from ui_widgets import ConfirmDialog
         dlg = ConfirmDialog(self)
         title = "恢复上一版：%s" % os.path.basename(path)
@@ -267,7 +299,51 @@ class FocusChromeMixin:
             self.status_label.setText(msg)
         except Exception:
             pass
+        if ok:   # v4.333.0：会话里留一条记录，模型下一轮才知道文件变回去了
+            self._note_file_restored(path, msg, _when)
         return ok
+
+    def _note_file_restored(self, path, msg, when=""):
+        """v4.333.0：恢复成功后往当前会话追加 role=file_event。
+
+        界面上显示一行；发给模型时由 ui_msg._build_api_history 挂到上一条回答末尾。
+        路径存工作区相对路径（工作区外只存文件名），不把用户名之类带进上下文。
+        """
+        try:
+            store = getattr(self, "store", None)
+            sess = store.active() if store is not None else None
+            if sess is None:
+                return None
+            import tools as _tools
+            ap = os.path.abspath(path)
+            disp = os.path.basename(ap)
+            ws = getattr(_tools, "WORKSPACE_DIR", "") or ""
+            if ws:
+                try:
+                    rel = os.path.relpath(ap, os.path.abspath(ws))
+                    if not rel.startswith("..") and not os.path.isabs(rel):
+                        disp = rel
+                except ValueError:   # Windows 不同盘符
+                    pass
+            rec = {"role": "file_event", "event": "restored", "path_display": disp,
+                   "backup_time": str(when or ""), "content": str(msg or "")}
+            sess.messages.append(rec)
+            try:
+                store.save()
+            except Exception:
+                pass
+            view = getattr(self, "chat_view", None)
+            fmt = getattr(self, "_fmt_single_message", None)
+            if view is not None and callable(fmt):
+                try:
+                    html = fmt(rec, len(sess.messages) - 1)
+                    if html:
+                        view.append(html)
+                except Exception:
+                    pass
+            return rec
+        except Exception:
+            return None
 
     def _artifact_roots(self):
         roots = []

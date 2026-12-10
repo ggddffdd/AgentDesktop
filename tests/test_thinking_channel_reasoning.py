@@ -76,7 +76,12 @@ _ns = _extract(_UMSG, {"_ensure_reasoning_content", "_is_thinking_channel",
                      "_apply_audit_feedback", "_audit_feedback_text",
                      "_last_assistant_index", "AUDIT_FEEDBACK_MAX",
                      "AUDIT_FEEDBACK_CHARS", "AUDIT_FEEDBACK_HEAD",
-                     "AUDIT_FEEDBACK_TAIL"},
+                     "AUDIT_FEEDBACK_TAIL",
+                     # v4.333.0：_build_api_history 新增文件恢复记录回灌（file_event），
+                     # 两个函数 + 四个常量，不注入会 NameError（判据注入环境同步，断言口径不变）。
+                     "_file_event_text", "_apply_file_events",
+                     "FILE_EVENT_MAX", "FILE_EVENT_PATH_CHARS",
+                     "FILE_EVENT_HEAD", "FILE_EVENT_TAIL"},
                extra_ns={"re": re, "json": __import__("json")})
 ensure_rc = _ns["_ensure_reasoning_content"]
 is_think = _ns["_is_thinking_channel"]

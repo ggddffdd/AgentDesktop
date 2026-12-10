@@ -7359,7 +7359,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     f"border-radius:8px;padding:8px 12px;margin:6px 0;'>"
                     f"{html_mod.escape(str(m.get('content', '')))}</div>")
             else:
-                who = "你" if m["role"] == "user" else "助手"
+                who = self._export_who(m)   # v4.333.0：不再把非用户消息都署名「助手」
                 cls = "user" if m["role"] == "user" else "asst"
                 content = m.get("content", "")
                 if isinstance(content, list):
@@ -7391,7 +7391,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 # v4.189 批③：自动核验警示
                 lines.append(f"> ⚠️ {m.get('content', '')}\n")
             else:
-                who = "你" if m["role"] == "user" else "助手"
+                who = self._export_who(m)   # v4.333.0
                 content = m.get("content", "")
                 if isinstance(content, list):
                     content = self._extract_text(m)
@@ -7442,7 +7442,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 p = doc.add_paragraph()
                 p.add_run("⚠️ " + str(m.get("content", ""))).italic = True
             else:
-                who = "你" if m["role"] == "user" else "助手"
+                who = self._export_who(m)   # v4.333.0
                 p = doc.add_paragraph()
                 p.add_run(f"{who}：").bold = True
                 content = m.get("content", "")

@@ -22,6 +22,7 @@ _perturb_automation_no_browser_280.py
 _perturb_browser_control.py
 _perturb_build_date_tz_263.py
 _perturb_cdp_detach_315.py
+_perturb_checklist_concurrency_333.py
 _perturb_clarify_gate_238.py
 _perturb_clean_recycle_bin_217.py
 _perturb_continuation_sticky_255.py
@@ -32,6 +33,7 @@ _perturb_director_stop_clips_270.py
 _perturb_evidence_mask.py
 _perturb_exec_settle_309.py
 _perturb_exec_tool_gate_219.py
+_perturb_export_roles_333.py
 _perturb_fail_log_tts_257.py
 _perturb_focus_chrome_264.py
 _perturb_hang_fix_317.py
@@ -57,6 +59,7 @@ _perturb_legion_ui_polish_252.py
 _perturb_legion_ux_269.py
 _perturb_log_redirect_hyg.py
 _perturb_mcp_guard_306.py
+_perturb_mcp_root_333.py
 _perturb_memory_heal_314.py
 _perturb_memory_meta.py
 _perturb_memory_refactor_319.py
@@ -141,6 +144,8 @@ _perturb_unified_intent_225.py
 _perturb_untrusted_boundary_222.py
 _perturb_untrusted_hardening_227.py
 _perturb_ux_checklist_331.py
+_perturb_ux_checklist_keep_333.py
+_perturb_ux_file_event_333.py
 _perturb_ux_restore_332.py
 _perturb_ux_write_preview_330.py
 _perturb_version_single_source_235.py

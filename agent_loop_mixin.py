@@ -29,7 +29,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.332.0"
+VERSION = "v4.333.0"
 
 
 class AgentLoopMixin(object):
@@ -55,7 +55,7 @@ class AgentLoopMixin(object):
             goal = ts.goal if ts is not None else ""
             self._loop = agent_loop.LoopState(goal)
             self._plan_keys = []          # v4.331.0：给界面的任务清单（只有注入了计划才有）
-            self._plan_running = set()
+            self._plan_running = {}       # v4.333.0：{工具名: 进行中次数}，同名并发不互相清掉
             if not agent_loop.should_plan(
                     ts.required_tools if ts is not None else (), dag=dag):
                 self._loop.enter(agent_loop.PHASE_EXECUTE, 0)
@@ -115,13 +115,17 @@ class AgentLoopMixin(object):
             if not keys or name not in keys:
                 return False
             cur = getattr(self, "_plan_running", None)
-            if cur is None:
-                cur = set()
+            if not isinstance(cur, dict):
+                cur = {}
                 self._plan_running = cur
             if running:
-                cur.add(name)
+                cur[name] = cur.get(name, 0) + 1
             else:
-                cur.discard(name)
+                left = cur.get(name, 0) - 1   # v4.333.0：同名并发时要等最后一个记完账
+                if left > 0:
+                    cur[name] = left
+                else:
+                    cur.pop(name, None)
             return self._emit_checklist()
         except Exception:
             return False

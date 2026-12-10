@@ -114,6 +114,17 @@ def group_segments(msgs):
     return segs
 
 
+# v4.333.0：导出对话时每条消息的署名。原来非 user 一律写「助手」，
+# 文件恢复记录 / 补充 / 任务清单都被当成助手说的话。
+EXPORT_WHO = {"user": "你", "assistant": "助手", "task_note": "补充说明",
+              "file_event": "系统记录", "plan_checklist": "任务清单"}
+
+
+def export_who(m):
+    role = m.get("role") if isinstance(m, dict) else None
+    return EXPORT_WHO.get(role, "系统记录")
+
+
 def warn_is_critical(m):
     return (m.get("role") == "audit_warn"
             and m.get(SEVERITY_KEY) == "critical")
@@ -171,7 +182,8 @@ def task_box_html(tid, head, rows):
     )
 
 
-def task_log_row_html(m, idx, tid, head_json, tool_names=None, chips_html=None):
+def task_log_row_html(m, idx, tid, head_json, tool_names=None, chips_html=None,
+                      restorable=None):
     """一条执行记录。所有外部文本过 esc()，顶层带 data-task 供增量归组。"""
     kind = log_kind_of(m)
     role = m.get("role")
@@ -182,7 +194,8 @@ def task_log_row_html(m, idx, tid, head_json, tool_names=None, chips_html=None):
         result = str(m.get("result") or "")
         body = esc(label, 40) + ("：" + esc(result, 160) if result else "")
         chips = chips_html if chips_html is not None else ui_focus.chip_html(
-            ui_focus.extract_artifact_paths(name, m.get("args", ""), result))
+            ui_focus.extract_artifact_paths(name, m.get("args", ""), result),
+            restorable=restorable)   # v4.333.0：执行记录里的芯片也能「恢复上一版」
         tag = "工具"
     elif role == "audit_warn":
         body = esc(m.get("content"), 500)
@@ -340,6 +353,10 @@ class TaskContainerMixin:
                 parts[i], flags=re.IGNORECASE)
         return "".join(parts)
 
+    def _export_who(self, m):
+        """导出用的署名（v4.333.0）。"""
+        return export_who(m)
+
     def _wrap_msg(self, bubble, idx):
         if idx is None:
             return bubble
@@ -366,6 +383,18 @@ class TaskContainerMixin:
                       f'border-left:3px solid {self.AUDIT_WARN_BORDER};border-radius:8px;'
                       'padding:8px 12px;font-size:12px;">'
                       + html_mod.escape(str(m.get("content", ""))) + "</div></div>")
+            return self._wrap_msg(bubble, idx)
+        if m.get("role") == "plan_checklist":   # v4.333.0：本轮任务清单的最终状态
+            bubble = ('<div class="tool-wrap"><div style="font-size:12px;line-height:1.7;'
+                      f'color:{THEME["dim"]};border:1px solid {THEME["border"]};'
+                      'border-radius:8px;padding:6px 12px;">'
+                      + html_mod.escape(str(m.get("content", ""))).replace("\n", "<br>")
+                      + "</div></div>")
+            return self._wrap_msg(bubble, idx)
+        if m.get("role") == "file_event":   # v4.333.0：用户在界面上恢复了文件
+            bubble = ('<div class="tool-wrap"><div style="font-size:12px;'
+                      f'color:{THEME["dim"]};padding:4px 12px;">'
+                      + html_mod.escape("↺ " + str(m.get("content", ""))) + "</div></div>")
             return self._wrap_msg(bubble, idx)
         if m.get("role") == "tool_log":
             name = m.get("name", "")
@@ -433,7 +462,8 @@ class TaskContainerMixin:
             head = json.dumps(self._task_head_payload(tid), ensure_ascii=False)
             # 产物芯片由 chip_html 统一生成，折叠区里也能点开文件。
             chips = ui_focus.chip_html(ui_focus.extract_artifact_paths(
-                m.get("name", ""), m.get("args", ""), m.get("result", "")))
+                m.get("name", ""), m.get("args", ""), m.get("result", "")),
+                restorable=getattr(self, "_artifact_restorable", None))
             return task_log_row_html(m, idx, tid, head,
                                      getattr(self, "_TOOL_NAME_MAP", None),
                                      chips_html=chips)
@@ -456,7 +486,8 @@ class TaskContainerMixin:
             head_json = json.dumps(head, ensure_ascii=False)
             rows = "".join(
                 task_log_row_html(msgs[i], i + start_idx, tid, head_json,
-                                  getattr(self, "_TOOL_NAME_MAP", None))
+                                  getattr(self, "_TOOL_NAME_MAP", None),
+                                  restorable=getattr(self, "_artifact_restorable", None))
                 for i in logs)
             box = task_box_html(tid, head, rows) if logs else ""
             box_done = False

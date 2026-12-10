@@ -828,6 +828,58 @@ def _apply_audit_feedback(cleaned, notes_by_idx):
     return out
 
 
+# ============================================================
+# v4.333.0：用户在界面上恢复了文件 → 让模型知道
+# ============================================================
+# v4.332 的「恢复上一版」直接改磁盘，模型毫不知情：下一轮它仍以为文件是自己写的
+# 那一版，接着在旧认识上改，就把用户刚恢复的内容又盖掉了。恢复成功后会话里存一条
+# role=file_event；这里与审计结论同法，挂到它之前那条回答末尾（不新增消息，
+# 不破坏 user/assistant 交替与 tool_calls 配对）。
+FILE_EVENT_MAX = 5              # 每条回答最多挂几条（取最近的）
+FILE_EVENT_PATH_CHARS = 200
+FILE_EVENT_HEAD = "【系统记录·非用户发言】这条回答之后，用户在界面上手动改动了文件："
+FILE_EVENT_TAIL = ("这些文件现在的内容不是你之前写入的那一版；之后要读或改它们，"
+                   "先用 read_file 重新读取，不要凭记忆。")
+
+
+def _file_event_text(m):
+    """file_event 记录 → 要告诉模型的一行文字；不该告诉返回 ""。"""
+    if not isinstance(m, dict) or m.get("role") != "file_event":
+        return ""
+    if m.get("event") != "restored":
+        return ""
+    p = " ".join(str(m.get("path_display") or "").split())
+    if not p:
+        return ""
+    if len(p) > FILE_EVENT_PATH_CHARS:
+        p = "…" + p[-FILE_EVENT_PATH_CHARS:]
+    when = " ".join(str(m.get("backup_time") or "").split())[:20]
+    if when:
+        return "把 %s 恢复成了 %s 那次写入之前的版本" % (p, when)
+    return "把 %s 恢复成了更早的版本" % p
+
+
+def _apply_file_events(cleaned, notes_by_idx):
+    """把文件改动记录挂到对应 assistant 正文末尾。纯函数，不改传入对象。"""
+    if not notes_by_idx:
+        return cleaned
+    out = list(cleaned)
+    for i, notes in notes_by_idx.items():
+        if not (0 <= i < len(out)) or not notes:
+            continue
+        m = out[i]
+        c = m.get("content")
+        if not isinstance(c, str):
+            continue
+        lines = [FILE_EVENT_HEAD]
+        lines.extend("- " + x for x in notes[-FILE_EVENT_MAX:])
+        lines.append(FILE_EVENT_TAIL)
+        m2 = dict(m)
+        m2["content"] = (c + "\n\n" if c else "") + "\n".join(lines)
+        out[i] = m2
+    return out
+
+
 def _build_api_history(messages, vision_ok=False, max_history=None,
                         char_budget=None, msg_budget=None):
     """v4.125 N-01：会话保真压缩——把 session 历史构造成 API 可接受的 messages。
@@ -849,6 +901,7 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
     """
     cleaned = []
     _audit_notes = {}  # v4.324.0 P1-14：{cleaned 里 assistant 下标: [审计结论]}
+    _file_notes = {}   # v4.333.0：{cleaned 里 assistant 下标: [文件改动记录]}
     for m in (messages or []):
         if not isinstance(m, dict):
             continue
@@ -860,6 +913,13 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
             _ai = _last_assistant_index(cleaned)
             if _note and _ai is not None:
                 _audit_notes.setdefault(_ai, []).append(_note)
+            continue
+        if role == "file_event":
+            # v4.333.0：用户在界面上恢复了文件——挂到它之前那条回答末尾
+            _fe = _file_event_text(m)
+            _fi = _last_assistant_index(cleaned)
+            if _fe and _fi is not None:
+                _file_notes.setdefault(_fi, []).append(_fe)
             continue
         if role not in ("user", "assistant", "tool"):
             continue
@@ -910,6 +970,7 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
                 pass
     # v4.324.0 P1-14：审计结论在单条裁剪**之后**挂上，长回答被削尾时结论不会一起被削掉
     cleaned = _apply_audit_feedback(cleaned, _audit_notes)
+    cleaned = _apply_file_events(cleaned, _file_notes)   # v4.333.0：排在审计结论之后
     cleaned = _repair_tool_pairs(cleaned)
     if max_history and len(cleaned) > int(max_history):
         cleaned = _repair_tool_pairs(cleaned[-int(max_history):])

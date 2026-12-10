@@ -77,8 +77,8 @@ def is_under_app_dir(path):
 PRODUCTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
 
 # ---------- 版本 ----------
-APP_VERSION = "v4.332.0"
-APP_BUILD_DATE = "2026-12-10"
+APP_VERSION = "v4.333.0"
+APP_BUILD_DATE = "2026-12-11"
 
 # ---------- DeepSeek 错峰窗口（唯一配置处）----------
 # 2026-10-14 核对官方价目，两页一致：
@@ -1136,8 +1136,11 @@ DEFAULT_CONFIG = {
         {
             "name": "filesystem",
             "command": "npx",
+            # v4.333.0：根目录从 ~/Documents 收窄到产物目录 —— 原根目录包含本程序数据目录
+            # （config.json / sessions.json / 记忆），文件服务器能直接读到 API Key。
+            # 只改新装默认；已有 config.json 里的配置不动。
             "args": ["-y", "@modelcontextprotocol/server-filesystem",
-                     "~/Documents"],
+                     PRODUCTS_DIR],
             "enabled": True
         }
     ],
@@ -1966,6 +1969,22 @@ def _register_mcp_risk(client):
 _MCP_DUP_WARNED = set()
 
 
+def _ensure_default_mcp_root(args):
+    """v4.333.0：默认文件服务器根目录（产物目录）首次启动时可能还没建，先建好，
+    免得 preflight 以「文件夹不在」把文件工具整个跳过。只建产物目录这一个；
+    用户自己配的目录不存在，仍按原样跳过。"""
+    try:
+        target = os.path.normcase(os.path.abspath(PRODUCTS_DIR))
+        for a in args or []:
+            if (isinstance(a, str) and a.strip()
+                    and os.path.normcase(os.path.abspath(os.path.expanduser(a))) == target):
+                os.makedirs(PRODUCTS_DIR, exist_ok=True)
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def init_mcp_clients(cfg, force=False, budget=None):
     """遍历 cfg["mcp_servers"]，为每个 enabled: true 的服务器创建 McpClient 并启动。
     收集所有 MCP 工具定义存入每个 client.tools。
@@ -2001,6 +2020,7 @@ def init_mcp_clients(cfg, force=False, budget=None):
             mcp_skip_hints.append(hint)
             log.info("外部工具 [%s] 已跳过：%s", name, hint)
             continue
+        _ensure_default_mcp_root(args)   # v4.333.0
         ok, hint = preflight(command, args)
         if not ok:
             mcp_skip_hints.append(hint)

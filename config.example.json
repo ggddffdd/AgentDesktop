@@ -46,7 +46,7 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "~/Documents"
+        "~/Documents/小臭玩AI/产物"
       ],
       "enabled": true
     }

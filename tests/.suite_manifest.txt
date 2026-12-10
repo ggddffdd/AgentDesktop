@@ -23,6 +23,7 @@ test_bugfix_2092.py
 test_cancel_token.py
 test_cdp_detach_315.py
 test_cdp_profile_path.py
+test_checklist_concurrency_333.py
 test_claim_evidence_195.py
 test_clarify_gate_238.py
 test_clean_recycle_bin_217.py
@@ -51,6 +52,7 @@ test_exec_single_entry_295.py
 test_exec_state_294.py
 test_exec_tool_gate_219.py
 test_execution_settle_309.py
+test_export_roles_333.py
 test_fail_log_tts_257.py
 test_focus_chrome_264.py
 test_frozen_smoke.py
@@ -94,6 +96,7 @@ test_legion_ui_polish_252.py
 test_legion_ux_269.py
 test_log_redirect_hyg.py
 test_mcp_guard_306.py
+test_mcp_root_333.py
 test_memory_changelog_319.py
 test_memory_context_296.py
 test_memory_db_heal_314.py
@@ -226,6 +229,8 @@ test_unified_intent_225.py
 test_untrusted_boundary_222.py
 test_untrusted_hardening_227.py
 test_ux_checklist_331.py
+test_ux_checklist_keep_333.py
+test_ux_file_event_333.py
 test_ux_restore_332.py
 test_ux_write_preview_330.py
 test_v4102_1021_twin_bg.py
