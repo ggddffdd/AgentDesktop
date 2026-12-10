@@ -7267,7 +7267,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             return
         default_name = (session.title or "会话").replace("/", "_")
         filters = ("Markdown 文件 (*.md);;HTML 网页 (*.html);;"
-                   "PDF 文档 (*.pdf);;Word 文档 (*.docx);;纯文本 (*.txt)")
+                   "PDF 文档 (*.pdf);;Word 文档 (*.docx);;纯文本 (*.txt);;"
+                   "Markdown（含完整路径）(*.md);;Word（含完整路径）(*.docx)")  # v4.335.0
         path, sel = QFileDialog.getSaveFileName(self, "导出对话", default_name, filters)
         if not path:
             return
@@ -7277,6 +7278,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                        "Word": ".docx", "纯文本": ".txt"}
             ext = next((v for k, v in mapping.items() if k in (sel or "")), ".md")
             path += ext
+        self._export_keep_paths = "含完整路径" in (sel or "")   # v4.335.0：默认打码
         try:
             if ext in (".md", ".txt"):
                 self._export_md(session, path)
@@ -7293,6 +7295,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             log.error("导出失败: %s", e)
             # 失败要能读完（error 不自动消失、带 ✕），但堆栈不可复制 → 压成一行。
             toast("导出失败", kind="error", detail=_brief_err(e))
+        finally:
+            self._export_keep_paths = False
 
     # ============ v4.76：富格式导出 ============
     def _export_css(self):
@@ -8120,6 +8124,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
     def _on_agent_done(self, worker=None):
         if not _worker_event_is_current(self, worker):
+            getattr(self, "_park_stale_staged_memory", lambda _w: False)(worker)  # v4.335.0：过期任务的记忆转待确认
             return
         self._agent_active = False
         self._reset_busy()

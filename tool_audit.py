@@ -148,6 +148,58 @@ class _OnceWarn:
 _warned = _OnceWarn()
 
 
+# v4.335.0：旧账本补打码。v4.334 之前 redact 只按键名抹，web_fetch 网址 / 搜索词里的
+# 密钥原样进了账本。每个账本在本进程第一次写入前扫一遍：打码幂等，没有要改的行就不重写。
+SCRUB_MAX_BYTES = 20 * 1024 * 1024   # 超过就跳过（只记一句日志），不在写审计时卡住工具调用
+_SCRUBBED = set()
+
+
+def scrub_ledger(path) -> int:
+    """把账本里每条记录的 args_preview 再打一遍码。返回改了几行；绝不抛。
+
+    能解析的行只改 args_preview（其它字段、字段顺序原样）；解析不了的坏行整行打码。
+    原子重写（tmp + os.replace），一行都没变就不动文件。
+    """
+    try:
+        if not path or not os.path.isfile(path):
+            return 0
+        if os.path.getsize(path) > SCRUB_MAX_BYTES:
+            _warned.warn("scrub_big", "工具审计账本太大，跳过旧记录补打码：%s" % path)
+            return 0
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+        out, changed = [], 0
+        for ln in lines:
+            body = ln[:-1] if ln.endswith("\n") else ln
+            new = body
+            if body.strip():
+                try:
+                    rec = json.loads(body)
+                except ValueError:
+                    rec = None
+                if isinstance(rec, dict):
+                    pv = rec.get("args_preview")
+                    if isinstance(pv, str):
+                        masked = _mask_value(pv)
+                        if masked != pv:
+                            rec["args_preview"] = masked
+                            new = json.dumps(rec, ensure_ascii=False)
+                else:
+                    new = _mask_value(body)
+            if new != body:
+                changed += 1
+            out.append(new + ("\n" if ln.endswith("\n") else ""))
+        if changed:
+            tmp = path + ".scrub.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.writelines(out)
+            os.replace(tmp, path)
+        return changed
+    except Exception:
+        _warned.warn("scrub", "工具审计旧记录补打码失败（不影响新记录）")
+        return 0
+
+
 def write(audit_dir, filename, rec, tag="audit") -> bool:
     """把一条记录追加到 `<audit_dir>/<filename>`。返回是否写成功。
 
@@ -161,6 +213,9 @@ def write(audit_dir, filename, rec, tag="audit") -> bool:
         path = os.path.join(audit_dir, filename)
         line = json.dumps(rec, ensure_ascii=False)
         with AUDIT_LOCK:
+            if path not in _SCRUBBED:   # v4.335.0：本进程首次写这本账前，先给旧记录补打码
+                _SCRUBBED.add(path)
+                scrub_ledger(path)
             with open(path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
         return True

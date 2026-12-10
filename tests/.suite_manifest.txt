@@ -53,6 +53,7 @@ test_exec_single_entry_295.py
 test_exec_state_294.py
 test_exec_tool_gate_219.py
 test_execution_settle_309.py
+test_export_paths_335.py
 test_export_redact_334.py
 test_export_roles_333.py
 test_fail_log_tts_257.py
@@ -75,6 +76,7 @@ test_intent_routing.py
 test_intent_scope.py
 test_intent_strong_254.py
 test_judge_single_source.py
+test_ledger_scrub_335.py
 test_legion_advisor_status.py
 test_legion_audit.py
 test_legion_chat_ui.py
@@ -108,6 +110,7 @@ test_memory_hold_334.py
 test_memory_injection_320.py
 test_memory_merge_319.py
 test_memory_metadata.py
+test_memory_stale_335.py
 test_msg_budget_cap_224.py
 test_nav_ia_198.py
 test_net_retry_228.py
@@ -167,6 +170,7 @@ test_runall_utf8_238.py
 test_runtime_dir_hygiene_236.py
 test_screenshot_delegate_260.py
 test_screenshot_path_fence_218.py
+test_secret_boundary_335.py
 test_security_align_264.py
 test_security_correctness_291.py
 test_security_guard_307.py

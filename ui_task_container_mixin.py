@@ -125,7 +125,7 @@ def export_who(m):
     return EXPORT_WHO.get(role, "系统记录")
 
 
-def export_safe(value):
+def export_safe(value, keep_paths=False):
     """v4.334.0：导出里的工具参数 / 结果脱敏（本机路径、用户名、机器名、IP、密钥）。
 
     与发给模型的出口同一套规则（tool_contract.sanitize_for_model），不另抄词表。
@@ -134,6 +134,14 @@ def export_safe(value):
     s = value if isinstance(value, str) else ("" if value is None else str(value))
     if not s:
         return ""
+    if keep_paths:
+        # v4.335.0「含完整路径」：本机路径 / 用户名 / 机器名 / IP 照原样，密钥仍然打码
+        try:
+            from evidence import _mask_secrets
+            out = _mask_secrets(s)
+            return out if isinstance(out, str) else "（内容未导出：脱敏失败）"
+        except Exception:
+            return "（内容未导出：脱敏失败）"
     try:
         from tool_contract import sanitize_for_model
         out = sanitize_for_model(s)
@@ -371,8 +379,8 @@ class TaskContainerMixin:
         return "".join(parts)
 
     def _export_safe(self, value):
-        """导出用的工具记录脱敏（v4.334.0）。"""
-        return export_safe(value)
+        """导出用的工具记录脱敏（v4.334.0）；选了「含完整路径」只打码密钥（v4.335.0）。"""
+        return export_safe(value, keep_paths=bool(getattr(self, "_export_keep_paths", False)))
 
     def _export_who(self, m):
         """导出用的署名（v4.333.0）。"""

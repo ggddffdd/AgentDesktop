@@ -390,7 +390,9 @@ EGRESS_QUERY_MAX = 200         # 查询串超过就问（搜索结果里的跳�
 EGRESS_BLOB_MIN = 100          # 单段 base64 / 十六进制样的数据块达到就问（slug 带连字符，不算）
 _EGRESS_BLOB_RE = re.compile(r"[A-Za-z0-9+/=_]{%d,}" % EGRESS_BLOB_MIN)
 _EGRESS_SECRET_RE = re.compile(
-    r"(?:sk-[A-Za-z0-9_\-]{16,}|Bearer\s+[A-Za-z0-9._\-]{16,}|"
+    # v4.335.0：sk- 前面不许是 ASCII 字母数字 —— 原来 .../task-management-guide-… 这种普通网址、
+    # 「task-scheduling-…」这种搜索词都被当成密钥，正常联网也要弹确认
+    r"(?:(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{16,}|Bearer\s+[A-Za-z0-9._\-]{16,}|"
     r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|AKIA[0-9A-Z]{16})")
 
 

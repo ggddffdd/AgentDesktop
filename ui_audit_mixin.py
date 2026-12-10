@@ -132,6 +132,22 @@ class ChatAuditMixin:
                 n += 1
         return n
 
+    STALE_HOLD_REASON = ("这一轮任务已超时或被新任务取代，回答没有走完自动核验，"
+                         "自动提取的记忆先放待确认区")
+
+    def _park_stale_staged_memory(self, worker):
+        """v4.335.0：过期 worker（超时后界面已换了新任务）的暂存记忆不再直接丢，
+        一律转待确认区——它的回答没走完核验，不能直接入库，但也不该无声消失。"""
+        staged = getattr(worker, "_memory_staged", None) if worker is not None else None
+        if not staged:
+            return False
+        worker._memory_staged = None
+        try:
+            worker._commit_remember(staged, hold_reason=self.STALE_HOLD_REASON)
+        except Exception:
+            return False
+        return True
+
     def _commit_staged_memory(self, worker=None):
         """_on_agent_done 在全部回答审计跑完后调：提交本轮暂存的自动记忆。
 

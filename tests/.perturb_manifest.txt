@@ -34,6 +34,7 @@ _perturb_egress_query_334.py
 _perturb_evidence_mask.py
 _perturb_exec_settle_309.py
 _perturb_exec_tool_gate_219.py
+_perturb_export_paths_335.py
 _perturb_export_redact_334.py
 _perturb_export_roles_333.py
 _perturb_fail_log_tts_257.py
@@ -48,6 +49,7 @@ _perturb_intent_dag_b_240.py
 _perturb_intent_dag_c_241.py
 _perturb_intent_low_conf_260.py
 _perturb_intent_strong_254.py
+_perturb_ledger_scrub_335.py
 _perturb_legion_chat_ui.py
 _perturb_legion_data_fetch_249.py
 _perturb_legion_orch_audit_251.py
@@ -68,6 +70,7 @@ _perturb_memory_hold_334.py
 _perturb_memory_meta.py
 _perturb_memory_refactor_319.py
 _perturb_memory_retrieval_320.py
+_perturb_memory_stale_335.py
 _perturb_msg_budget_cap_224.py
 _perturb_net_retry_228.py
 _perturb_no_progress_302.py
@@ -106,6 +109,7 @@ _perturb_runall_utf8_238.py
 _perturb_runtime_dir_hygiene_236.py
 _perturb_screenshot_delegate_260.py
 _perturb_screenshot_fence_218.py
+_perturb_secret_boundary_335.py
 _perturb_security_307.py
 _perturb_security_align_264.py
 _perturb_sensitive_mask_220.py

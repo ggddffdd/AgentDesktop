@@ -159,13 +159,15 @@ _KV_RE = re.compile(
     r"([\"']?)(\s*[:=]\s*)([\"']?)([^\s\"',;&]{8,})")
 _KV_REPL = r"\1\2\3\4\5" + _MASK
 # ② HTTP 认证方案：Bearer / Basic + 12 位以上凭据值。
-_AUTH_SCHEME_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}")
+# v4.335.0：边界从 \b 改成「前面不是 ASCII 字母数字」—— Python 的 \b 把中文也算单词字符，
+# 「令牌是Bearer xxx」「我的key是sk-xxx」这种中文紧贴的写法原来整条漏打码。
+_AUTH_SCHEME_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}")
 _AUTH_SCHEME_REPL = r"\1 " + _MASK
 # ③ sk- 前缀 API key（OpenAI/DeepSeek 风格，自带上下文无需键名）。
-_SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")
+_SK_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}")   # task-… 前面是字母，仍不误打
 # ④ JWT 三段结构（eyJ 开头自带指纹，无需上下文）。
 _JWT_RE = re.compile(
-    r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])")
 # ⑤ Cookie / Set-Cookie 整行头（HTTP 响应转储场景）。
 _COOKIE_RE = re.compile(r"(?im)^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*).+$")
 
