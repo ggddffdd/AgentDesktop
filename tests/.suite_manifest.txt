@@ -113,6 +113,7 @@ test_p0_resume_guards_322.py
 test_p0p1_runcmd_fix_186.py
 test_p1_boundary_audit_324.py
 test_p1_guard_304.py
+test_p1_schema_outcome_325.py
 test_p1_tool_safety_323.py
 test_p2_210.py
 test_param_validation_220.py

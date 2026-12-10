@@ -265,19 +265,34 @@ MAX_REF_IMAGES = 5
 
 # === 核心 25 工具注册到 registry（v4.31）===
 # handler 签名统一 (cfg, app_dir, args) -> (result_str, deliverables, schedule)
+# v4.325.0 P1-10：读类工具的成败改由工具自己的结构信号给出，不再交给 _infer_ok。
+# 旧口径「正文里没有失败 / 错误两个字才算成功」对读类工具恰好反了：读一份写着
+# 「构建失败」的 CHANGELOG、搜到一条「谈判失败」的新闻，都被判成调用失败，证据
+# 登记成「本次调用失败 —— 禁止据此补全任何事实」，模型反而不敢用真读到的内容。
+def _read_like_result(msg, ok, code):
+    return ToolResult(ok=bool(ok), msg=msg, verified=True,
+                      error_code=None if ok else code)
+
+
 @register_tool("web_search")
 def _h_web_search(cfg, app_dir, args, progress=None):
     # v4.148.6：把 app_dir 透下去 —— 搜索链全空时的「浏览器搜索兜底」要靠它定位 profile
-    return (tool_web_search(cfg, args.get("query", ""), app_dir=app_dir), [], None)
+    _r = tool_web_search(cfg, args.get("query", ""), app_dir=app_dir)
+    # 成功的每条路径都以抓取纪律 / 平台搜索尾注收尾；失败路径都没有
+    _ok = isinstance(_r, str) and _r.endswith((_SEARCH_DISCIPLINE, _SEARCH_PLATFORM_TAIL))
+    return _read_like_result(_r, _ok, "SEARCH_EMPTY")
 
 @register_tool("web_fetch")
 def _h_web_fetch(cfg, app_dir, args, progress=None):
-    return (tool_web_fetch(args.get("url", "")), [], None)
+    _r, _ok = _web_fetch_core(args.get("url", ""))
+    return _read_like_result(_r, _ok, "FETCH_FAILED")
 
 @register_tool("read_file")
 def _h_read_file(cfg, app_dir, args, progress=None):
-    return (tool_read_file(app_dir, args.get("path", ""),
-                           offset=args.get("offset", 0), limit=args.get("limit")), [], None)
+    _r = tool_read_file(app_dir, args.get("path", ""),
+                        offset=args.get("offset", 0), limit=args.get("limit"))
+    # 失败 / 空结果都经 _read_fail 收尾（尾巴是 [RESULT NOT FOUND]）；成功一律不带
+    return _read_like_result(_r, not _read_failed(_r), "READ_FAILED")
 
 
 # ---- 军团调度三件套 v4.122：项目经理的「眼睛」----
@@ -732,7 +747,8 @@ def _h_rag_index(cfg, app_dir, args, progress=None):
 @register_tool("rag_search")
 def _h_rag_search(cfg, app_dir, args, progress=None):
     r, _, _ = tool_rag_search(cfg, app_dir, args)
-    return (r, [], None)
+    # 唯一的成功出口以「检索结果:」开头（未初始化 / 无结果 / 无查询词都不是）
+    return _read_like_result(r, isinstance(r, str) and r.startswith(_RAG_HIT_HEAD), "RAG_EMPTY")
 
 @register_tool("use_skill")
 def _h_use_skill(cfg, app_dir, args, progress=None):
@@ -751,7 +767,10 @@ def _h_remember(cfg, app_dir, args, progress=None):
 
 @register_tool("search_memory")
 def _h_search_memory(cfg, app_dir, args, progress=None):
-    return (tool_search_memory(cfg, app_dir, args), [], None)
+    _r = tool_search_memory(cfg, app_dir, args)
+    # 只有「没给查询词」算失败；「没找到相关记忆」是如实的查询结果
+    return _read_like_result(_r, isinstance(_r, str) and not _r.startswith(_MEM_EMPTY_QUERY),
+                             "BAD_QUERY")
 
 @register_tool("run_workflow")
 def _h_run_workflow(cfg, app_dir, args, progress=None):
@@ -1174,6 +1193,7 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
             _trace_fetch(name, args, f"工具执行异常：{e}", ok=False)
             return _reject(f"工具执行异常：{e}")
 
+    _mcp_exc = None
     try:
         # v4.284.0（P1/A4）：MCP 分支同口径补 args 摘要（见 registry 分支注释）
         _args_log = sanitize_for_model(_log_brief(_trunc_args(args, 300)))
@@ -1181,6 +1201,7 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
                           extra={"tool": name, "args": _args_log})
         result_str = _try_mcp_tool(name, args)
     except Exception as e:
+        _mcp_exc = e  # v4.325.0 P1-10：抛异常 = 失败（结构信号，不靠「工具执行异常」文案）
         try:
             # v4.155 fix1：MCP 工具异常分支同样补 ERROR 级落库
             get_logger().error(
@@ -1191,6 +1212,7 @@ def exec_tool(cfg, app_dir, name, args, progress=None, allowed_tools=None,
         result_str = f"工具执行异常：{e}"
 
     _tr = ToolResult.from_legacy((result_str, deliverables, schedule),
+                                 ok=(False if _mcp_exc is not None else None),
                                  name=name, args=args)
     _trace_fetch(name, args, _tr.msg, ok=_tr.ok)
     # v4.256.0（P1-1）：同上，MCP/兜底分支出口同样走「路径 + 凭据」双脱敏
@@ -1348,6 +1370,13 @@ def _is_junk_search_result(query, results):
     return bool(hits)
 
 
+# v4.325.0 P1-10：平台多角度搜索的尾注抽成常量，_h_web_search 靠它认成功出口
+_SEARCH_PLATFORM_TAIL = ("\n（提示：以上为检索到的真实内容，含来源链接；做数据分析时优先引用带具体数字、"
+                         "年份、平台名的条目，禁止编造数据。）")
+_RAG_HIT_HEAD = "检索结果:"
+_MEM_EMPTY_QUERY = "搜索关键词为空"
+
+
 def tool_web_search(cfg, query, app_dir=None):
     """v4.148.6：新增可选 app_dir —— 只用于「浏览器搜索兜底」（定位 CDP profile 与日志），
     不传也能跑（走默认 9222 + %LOCALAPPDATA% 下的专属 profile）。"""
@@ -1425,9 +1454,7 @@ def tool_web_search(cfg, query, app_dir=None):
                 src = "国内免费引擎（Bing/百度/搜狗）+ DuckDuckGo 境外兜底"
             head = (f"已针对「{platform}」用{src}展开多角度搜索，"
                     f"共 {total} 条真实行业文章/报告（趋势/用户画像/爆款策略/赛道数据）：")
-            tail = ("\n（提示：以上为检索到的真实内容，含来源链接；做数据分析时优先引用带具体数字、"
-                    "年份、平台名的条目，禁止编造数据。）")
-            return head + "\n".join(blocks) + tail
+            return head + "\n".join(blocks) + _SEARCH_PLATFORM_TAIL
     # 普通搜索（事实类/未命中平台）：Brave key → Serper key → DuckDuckGo 零注册 → 免费引擎链
     top_k = cfg.get("search_top_k", 5)
     brave_key = cfg.get("brave_api_key", "")
@@ -1700,18 +1727,27 @@ def _is_js_heavy(url):
 
 
 def tool_web_fetch(url):
+    """抓网页正文，返回文本（旧签名不变；成败见 _web_fetch_core）。"""
+    return _web_fetch_core(url)[0]
+
+
+def _web_fetch_core(url):
+    """v4.325.0 P1-10：返回 (文本, 是否真的拿到了页面内容)。
+
+    成败取自走了哪条分支（结构信号），不看正文里有没有「失败」二字。
+    """
     if not url:
-        return "未提供 URL"
+        return "未提供 URL", False
     if _is_sensitive_file(url):
-        return "已阻止：目标文件是敏感配置（可能含 API key），禁止读取。"
+        return "已阻止：目标文件是敏感配置（可能含 API key），禁止读取。", False
     try:
         raw = search_mod.http_get(url, timeout=20)
     except Exception as e:
         if _is_js_heavy(url):
             return ("抓取失败（该域为 JS 渲染/反爬，服务器侧拿不到正文，**非通道断**）："
                     "请用 browser_open 打开页面、再用 browser_read 取正文，不要依赖 web_fetch。"
-                    "原始错误：%s" % e)
-        return f"抓取失败：{e}"
+                    "原始错误：%s" % e), False
+        return f"抓取失败：{e}", False
     try:
         text = _html_main_text(raw)
     except Exception:
@@ -1720,14 +1756,16 @@ def tool_web_fetch(url):
         # 抽不出正文主体（纯 JS 渲染页 / 极短页）
         if _is_js_heavy(url):
             return ("该页面为 JS 渲染/反爬，web_fetch 抽不出正文（**非通道断**）："
-                    "请用 browser_open + browser_read 取内容；禁止 web_fetch 失败即写「数据待确认」了事。")
+                    "请用 browser_open + browser_read 取内容；禁止 web_fetch 失败即写「数据待确认」了事。"), False
         # 回退旧的整页文本，别把内容弄丢
         text = re.sub(r'<script.*?</script>', ' ', raw, flags=re.S | re.I)
         text = re.sub(r'<style.*?</style>', ' ', text, flags=re.S | re.I)
         text = re.sub(r'<[^>]+>', ' ', text)
         text = html_mod.unescape(text)
         text = re.sub(r'\s+', ' ', text).strip()
-    return text[:TOOL_RESULT_LIMIT] if text else "页面无可用文本"
+    if not text:
+        return "页面无可用文本", False
+    return text[:TOOL_RESULT_LIMIT], True
 
 
 def _extract_office_text(path):
@@ -1846,6 +1884,11 @@ _READ_NOT_FOUND = (
 )
 
 
+def _read_failed(msg):
+    """v4.325.0 P1-10：read_file / read_xlsx_json 的结构性失败信号。"""
+    return (not isinstance(msg, str)) or msg.endswith(_READ_NOT_FOUND)
+
+
 def _read_fail(msg):
     """失败/空结果统一包装：原错误信息 + 显式 NOT FOUND 指令。
 
@@ -1940,8 +1983,9 @@ def tool_read_file(app_dir, path, offset=0, limit=None):
 
 @register_tool("read_xlsx_json")
 def _h_read_xlsx_json(cfg, app_dir, args, progress=None):
-    return (tool_read_xlsx_json(app_dir, args.get("path", ""),
-                               args.get("limit", 0), args.get("sheet", "")), [], None)
+    _r = tool_read_xlsx_json(app_dir, args.get("path", ""),
+                             args.get("limit", 0), args.get("sheet", ""))
+    return _read_like_result(_r, not _read_failed(_r), "READ_FAILED")
 
 
 def tool_read_xlsx_json(app_dir, path, limit=0, sheet=""):

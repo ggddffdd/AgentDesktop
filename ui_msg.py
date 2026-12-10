@@ -629,6 +629,47 @@ def _cap_text(s, cap):
     n = len(s) - cap
     return s[:cap] + _TRUNC_SUFFIX.format(n=n), True
 
+ARGS_TRUNC_KEY = "__args_truncated__"
+
+
+def _cap_args_json(raw, cap):
+    """v4.325.0 P1-11：把超长的 tool_calls.arguments 截到 cap 以内，**结果仍是合法 JSON**。
+
+    · 能解析成对象：反复把最长的字符串值截短（带「…[已截断 N 字符]」标记），
+      直到整体 ≤ cap；键名、短值、数字原样保留，模型还看得出当时传了什么。
+    · 解析不了 / 不是对象 / 截到底还超：换成 {ARGS_TRUNC_KEY: 原文开头 + 标记}。
+    这些只是发给模型的**历史**，不会再被执行。
+    """
+    def _dump(o):
+        return json.dumps(o, ensure_ascii=False)
+    try:
+        obj = json.loads(raw)
+    except Exception:
+        obj = None
+    if isinstance(obj, dict):
+        obj = dict(obj)
+        for _ in range(64):
+            s = _dump(obj)
+            if len(s) <= cap:
+                return s
+            strs = [(len(v), k) for k, v in obj.items() if isinstance(v, str)]
+            if not strs:
+                break
+            ln, k = max(strs)
+            over = len(s) - cap
+            keep = max(0, ln - over - 40)
+            if keep >= ln:
+                break
+            obj[k] = obj[k][:keep] + _TRUNC_SUFFIX.format(n=ln - keep)
+    s = raw if isinstance(raw, str) else str(raw)
+    keep = max(0, cap - 60)
+    while True:
+        out = _dump({ARGS_TRUNC_KEY: s[:keep] + _TRUNC_SUFFIX.format(n=len(s) - keep)})
+        if len(out) <= cap or keep == 0:
+            return out
+        keep = max(0, keep - (len(out) - cap) - 8)
+
+
 def _cap_message_to_budget(m, caps=None):
     """v4.224：对**单条**消息施加硬上限（含最后一条，见上方说明）。
 
@@ -717,7 +758,9 @@ def _cap_message_to_budget(m, caps=None):
                         a = fn.get("arguments")
                         if isinstance(a, str) and len(a) > acap:
                             fn = dict(fn)
-                            fn["arguments"], _ = _cap_text(a, acap)
+                            # v4.325.0 P1-11：截完仍是合法 JSON（原来半截串，续跑时模型看到
+                            # 坏参数，严格校验的接口直接 400）
+                            fn["arguments"] = _cap_args_json(a, acap)
                             tc = dict(tc)
                             tc["function"] = fn
                             changed = True

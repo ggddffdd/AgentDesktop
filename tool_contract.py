@@ -156,6 +156,28 @@ _EXTRA_FAILURE_PREFIXES = (
     "当前没有军团",       # legion 空数据
     "本次执行还没有",     # legion 空数据
     "没有匹配到产出",     # legion 空数据
+    # v4.325.0 P1-10：扫描全部工具 return 文案后补的失败开头（原来都被判成功）
+    "已阻止",            # 敏感文件拦截（read_file / web_fetch）
+    "⛔",               # 系统关键进程 / 技能安全审计拒绝
+    "命令执行超时", "代码执行超时",
+    "工具执行异常",       # MCP 分支 / 兜底分支的异常回执
+    "RAG 知识库未初始化",
+    "视频生成未返回", "视频产物异常",
+    "搜索关键词为空",
+    "邮件未配置",
+    "未知生图后端",
+    "⚠️ 境外主题搜索无法获取",
+    "找不到可执行文件",
+    "Qt Application 未初始化",
+    "请补充",            # create_automation 缺时间：没执行
+    "该页面为 JS 渲染", "页面无可用文本",
+    "识图完成，但模型未返回内容",
+)
+# v4.325.0 P1-10：带变量开头的失败模板（只认行首，re.match）
+_EXTRA_FAILURE_PATTERNS = (
+    re.compile(r"技能「[^」]*」(?:当前处于\*\*禁用\*\*|无法校验|已加载，但未定义内容)"),
+    re.compile(r"窗口 '[^']*' 中未找到"),
+    re.compile(r"控件 '[^']*' 在 [\d.]+s 内未(?:出现|消失)"),
 )
 
 
@@ -175,6 +197,8 @@ def _infer_ok(msg: str) -> bool:
     if s.startswith(_FAILURE_PREFIXES):
         return False
     if s.startswith(_EXTRA_FAILURE_PREFIXES):
+        return False
+    if any(p.match(s) for p in _EXTRA_FAILURE_PATTERNS):
         return False
     if s.startswith(_SUCCESS_PREFIXES):
         return True
@@ -798,14 +822,157 @@ def register_tool_schema(name: str, schema, unknown: str = "ignore"):
 
 
 def validate_for_tool(name: str, args):
-    """按登记 schema 校验参数；**未登记 schema 的工具原样放行**（零破坏）。
+    """按登记 schema 校验参数。
 
+    优先级：显式登记（register_tool_schema，会做类型归一）> 由 TOOL_DEFS 派生的
+    **只校验不改值** schema（v4.325.0 P1-6）> 都没有（MCP 等）原样放行。
     返回 (cleaned_args, None) 或 (None, err_msg)。
     """
     ent = _TOOL_SCHEMAS.get(name or "")
     if ent is None:
-        return (dict(args) if isinstance(args, dict) else args), None
+        der = derived_tool_schema(name)
+        if der is None:
+            return (dict(args) if isinstance(args, dict) else args), None
+        return _validate_derived(args, der)
     return _validate_args(args, ent[0], unknown=ent[1])
+
+
+# ============================================================
+# v4.325.0 P1-6：没显式登记 schema 的工具，按 TOOL_DEFS 的 JSON schema 派生校验
+# ============================================================
+# 原状：84 个工具里只有 8 个登记了 schema，其余参数原样放行。按需发工具时
+# 模型还能调用本轮没看过定义的工具，缺必填、类型错（object 传成数字、
+# enum 写错）都直接进 handler，变成「未提供 URL」「'int' object has no
+# attribute 'strip'」这类指向工具内部的报错，模型不知道该改哪个参数。
+# 派生 schema 的原则 —— **只校验、不改值**：合法调用的参数一个字节都不动
+# （显式 schema 会把 "3" 转成 3，派生的不转），所以对正常调用零行为变化；
+# 只有缺必填 / 类型明显不对 / 不在 enum 里，才在副作用之前拒绝并说清楚是哪个参数。
+# 类型判断从宽：integer 接受任何数字和数字串，boolean 接受 true/false/1/0 等写法，
+# string 只拒 dict/list（容器被 str() 成 "['a', 'b']" 才是真问题）。
+
+# 这几个工具的 handler 认参数别名（create_automation 认 task_name / instruction /
+# prompt / content；schedule 认 note），按 TOOL_DEFS 卡必填会误拒别名写法。
+_DERIVE_SKIP_REQUIRED = frozenset({"create_automation", "schedule"})
+_DERIVED_CACHE: Dict[str, Any] = {}
+_DERIVED_STATE = {"loaded": False}
+
+
+def _load_derived_schemas():
+    """从 tool_defs.TOOL_DEFS 派生，只做一次；导入失败 → 空表（等于旧行为）。"""
+    if _DERIVED_STATE["loaded"]:
+        return _DERIVED_CACHE
+    _DERIVED_STATE["loaded"] = True
+    try:
+        import tool_defs as _td
+        defs = list(getattr(_td, "TOOL_DEFS", None) or [])
+    except Exception:
+        defs = []
+    for d in defs:
+        try:
+            fn = d.get("function") if isinstance(d, dict) else None
+            nm = fn.get("name") if isinstance(fn, dict) else None
+            if not nm or nm in _DERIVED_CACHE:
+                continue
+            params = fn.get("parameters") or {}
+            props = params.get("properties") or {}
+            req = [] if nm in _DERIVE_SKIP_REQUIRED else list(params.get("required") or [])
+            specs = []
+            for k, v in props.items():
+                v = v if isinstance(v, dict) else {}
+                sp = {"key": k, "type": v.get("type"), "required": k in req}
+                if isinstance(v.get("enum"), list) and v["enum"]:
+                    sp["enum"] = list(v["enum"])
+                specs.append(sp)
+            for k in req:            # required 里点了名、properties 里没写的也要卡
+                if k not in props:
+                    specs.append({"key": k, "type": None, "required": True})
+            _DERIVED_CACHE[nm] = specs
+        except Exception:
+            continue
+    return _DERIVED_CACHE
+
+
+def derived_tool_schema(name):
+    """该工具的派生 schema（list）；显式登记过或 TOOL_DEFS 里没有 → None。"""
+    if not name or name in _TOOL_SCHEMAS:
+        return None
+    return _load_derived_schemas().get(name)
+
+
+def schema_coverage(names):
+    """给判据 / 审计用：返回 (显式登记, 派生, 都没有) 三个排好序的列表。"""
+    exp, der, none = [], [], []
+    for n in names or ():
+        if n in _TOOL_SCHEMAS:
+            exp.append(n)
+        elif derived_tool_schema(n) is not None:
+            der.append(n)
+        else:
+            none.append(n)
+    return sorted(exp), sorted(der), sorted(none)
+
+
+_BOOL_WORDS = frozenset({"true", "false", "1", "0", "yes", "no", "是", "否", "on", "off"})
+
+
+def _type_ok(v, t):
+    if t == "string":
+        return not isinstance(v, (dict, list, tuple))
+    if t in ("integer", "number"):
+        if isinstance(v, bool):
+            return False
+        if isinstance(v, (int, float)):
+            return v == v              # 排除 NaN
+        if isinstance(v, str):
+            try:
+                float(v.strip())
+                return True
+            except ValueError:
+                return False
+        return False
+    if t == "boolean":
+        if isinstance(v, bool) or v in (0, 1):
+            return True
+        return isinstance(v, str) and v.strip().lower() in _BOOL_WORDS
+    if t == "object":
+        return isinstance(v, (dict, str))
+    if t == "array":
+        return isinstance(v, (list, tuple, str))
+    return True                        # 没写 type / anyOf 之类：不判
+
+
+_TYPE_LABEL = {"string": "字符串", "integer": "整数", "number": "数字",
+               "boolean": "布尔值", "object": "对象", "array": "数组"}
+
+
+def _validate_derived(args, specs):
+    """派生 schema 校验：只拒不改。返回 (原参数副本, None) 或 (None, 错误)。"""
+    if not isinstance(args, dict):
+        return None, "参数必须为对象（dict）"
+    errs = []
+    for sp in specs:
+        k = sp.get("key")
+        v = args.get(k)
+        missing = v is None or (isinstance(v, str) and not v.strip())
+        if missing:
+            if sp.get("required"):
+                errs.append(f"缺少必填参数「{k}」")
+            continue
+        t = sp.get("type")
+        if isinstance(t, str) and not _type_ok(v, t):
+            errs.append(f"参数「{k}」应为{_TYPE_LABEL.get(t, t)}，收到 {type(v).__name__}")
+            continue
+        en = sp.get("enum")
+        if en:
+            if isinstance(v, str):
+                hit = v.strip().lower() in {str(e).strip().lower() for e in en}
+            else:
+                hit = v in en
+            if not hit:
+                errs.append(f"参数「{k}」必须是 {en} 之一，收到：{v!r}"[:200])
+    if errs:
+        return None, "；".join(errs)
+    return dict(args), None
 
 
 def registered_tool_schemas():
