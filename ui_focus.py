@@ -323,3 +323,42 @@ def reveal_target(path):
         return path, None
     folder = os.path.dirname(path) or path
     return folder, path
+
+
+# v4.341.0：Agent 收尾状态分类（从 ui.py 外移，守住 ui.py < 9900 行红线）。
+# 纯函数：只读 worker 上的结局信号，返回 (暂停原因文案, 非成功终止原因)。
+RESUME_PAUSE_LABELS = {
+    "total_budget": "任务总时长达到上限",
+    "timeout": "本轮执行超时",
+    "tool_timeout": "工具执行超时",
+    "token_budget": "Token预算达到上限",
+    "model_error": "模型调用失败",
+    "tool_fail": "工具连续失败",
+    "tool_backend_down": "搜索或网页资料源不可用",
+    "verify_stalled": "任务核验停滞",
+    "max_steps": "单轮步数达到上限",
+    "resume_exhausted": "自动续跑轮次用尽",
+}
+
+
+def agent_finish_status(w, stopped=False):
+    """返回 (pause_detail, terminal_issue)；terminal_issue 为空表示正常完成。"""
+    reason = str(getattr(w, "_resumable_reason", "") or "")
+    pause = RESUME_PAUSE_LABELS.get(
+        reason, "用户主动暂停" if stopped else "任务暂时中止")
+    flags = getattr(w, "_exit_flags", None) or {}
+    outcome = str(getattr(w, "_final_outcome", "") or "")
+    issue = ""
+    if flags.get("question_stopped"):
+        issue = "需要补充信息后才能继续"
+    elif flags.get("fake_tool_stopped"):
+        issue = "检测到虚构工具调用，任务未完成"
+    elif flags.get("repeat_converged"):
+        issue = "检测到重复循环，任务未完成"
+    elif outcome == "tool_failed":
+        issue = "工具执行失败，任务未完成"
+    elif outcome == "partial" and getattr(w, "_needs_action", False):
+        issue = "任务未完整达成"
+    elif getattr(w, "_guard_blocked", False):
+        issue = "重复工具调用已拦截，任务未完成"
+    return pause, issue

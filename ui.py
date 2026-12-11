@@ -7991,15 +7991,19 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.resume_agent_btn.setVisible(False)
         w = worker or self._agent_worker
         stopped = getattr(w, "stopped_by_user", False)
-        # 可观测性：Agent 整轮收口。用户暂停与可续的自动停止（超时/熔断/步数耗尽）
-        # 都记「失败 + 可重试」，因为确实没跑完；其余视为完成。
+        # 收口状态分三类：可续中断、护栏终止/目标未达成、正常完成。
+        # 分类逻辑在 ui_focus.agent_finish_status（外移守 ui.py < 9900 行）。
+        _pause_detail, _terminal_issue = ui_focus.agent_finish_status(w, stopped)
         try:
             _tid = getattr(self, "_task_agent", "")
             if _tid:
                 _resumable = bool(stopped or getattr(w, "_resumable_stop", False))
                 if _resumable:
-                    task_status.fail(_tid, "已暂停（可点「继续上次任务」接着干）",
+                    task_status.fail(
+                        _tid, f"已暂停：{_pause_detail}（可点「继续上次任务」接着干）",
                                      retryable=True)
+                elif _terminal_issue:
+                    task_status.fail(_tid, _terminal_issue, retryable=False)
                 else:
                     task_status.done(_tid)
                 self._task_agent = ""
@@ -8014,9 +8018,12 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             if tid and task_resume.load_checkpoint(self.cfg, tid):
                 self._agent_resume_task_id = tid
                 self.resume_agent_btn.setVisible(True)
-                self.status_label.setText("⏸ 任务已暂停（可点「继续上次任务」接着干）")
+                self.status_label.setText(
+                    f"⏸ 任务已暂停：{_pause_detail}（可点「继续上次任务」接着干）")
             else:
-                self.status_label.setText("Agent 完成")
+                self.status_label.setText(f"⏸ 任务已暂停：{_pause_detail}")
+        elif _terminal_issue:
+            self.status_label.setText(_terminal_issue)
         else:
             self.status_label.setText("Agent 完成")
         # v4.189 批③：回复自动回验——版本断言逐个 grep 本轮真实读过的文件，
@@ -8041,8 +8048,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # v4.291.0：任务收口 —— 挑出最终答复、卡头落终态、重摆一次 DOM，
         # 让正式回答从折叠执行记录里浮出来。
         self._end_task_round(session=self._agent_write_session(worker),
-                             ok=not resumable,
-                             reason="已暂停" if resumable else "")
+                             ok=not resumable and not _terminal_issue,
+                             reason=(f"已暂停：{_pause_detail}" if resumable
+                                     else _terminal_issue))
         self._do_save()  # v4.58：agent 结束做一次最终落盘
         self._flush_render()  # v4.60o：冲刷待渲染定时器，避免末条消息重复插入
         self.input_box.setFocus()

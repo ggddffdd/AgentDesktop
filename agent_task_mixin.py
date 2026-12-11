@@ -37,7 +37,7 @@ import tool_contract  # v4.258.0（P1-6）：成败判定归一到单一真源�
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.340.0"
+VERSION = "v4.341.0"
 
 
 class AgentTaskMixin(object):
@@ -430,15 +430,17 @@ class AgentTaskMixin(object):
     def _trace_run_done(self, tracer, steps, duration_s, tool_calls):
         """Close the run trace with outcome and cumulative cost, if available."""
         try:
+            outcome = self._infer_outcome(
+                steps=int(steps or 0), duration_s=float(duration_s or 0),
+                max_steps=int(getattr(self, "_max_steps", 0) or 0),
+                step_limit_exhausted=(getattr(self, "_resumable_reason", "")
+                                      in ("max_steps", "resume_exhausted")))
+            self._final_outcome = outcome
             tracer.done(
                 total_steps=int(steps or 0), total_duration_s=float(duration_s or 0),
                 total_tokens=int(getattr(self, "_used_tokens", 0) or 0),
                 tool_calls=int(tool_calls or 0),
-                outcome=self._infer_outcome(
-                    steps=int(steps or 0), duration_s=float(duration_s or 0),
-                    max_steps=int(getattr(self, "_max_steps", 0) or 0),
-                    step_limit_exhausted=(getattr(self, "_resumable_reason", "")
-                                          in ("max_steps", "resume_exhausted"))),
+                outcome=outcome,
             )
         except Exception:
             pass
