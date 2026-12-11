@@ -202,8 +202,16 @@ def part_b():
           'has_failed = any(t.status in ("failed", "cancelled")' in GRAPH_SRC)
     check("B17 is_ready 校验缺失依赖",
           "is_ready_with_missing_dep" in GRAPH_SRC)
-    check("B18 卡片 started/finished 成对(停止也发 finished)",
-          "_final_ok = (_okc and not self._stop_requested)" in EXEC_SRC)
+    # v4.339.0：停止语义改为「入口拦未开始、已提交按真实结果结算」。
+    # 旧的「结算层一刀切 not _stop_requested」被入口拦截 + 补回执替代：
+    # 未开始的调用在 _exec_with_ctx 入口就拿结构化失败，已提交的工具按真实结果。
+    # 判据锚定三要素，缺一即红（防只改文案不改接线的假绿）。
+    check("B18 停止防护三要素(入口拦截/真实结算/卡片成对)",
+          "if self._stop_requested:" in EXEC_SRC
+          and "_unexecuted_result(_msg, \"stopped\")" in EXEC_SRC
+          and "_final_ok = _okc" in EXEC_SRC
+          and "_emit_tool_finished(name, result_str, idx, dt, _final_ok)" in EXEC_SRC
+          and "not self._stop_requested)" not in EXEC_SRC)
     check("B19 兄弟调用文案诚实标未执行",
           "**未执行**" in AGENT_SRC and "无需单独执行" not in AGENT_SRC)
 

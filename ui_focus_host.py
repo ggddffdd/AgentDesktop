@@ -124,7 +124,7 @@ class FocusChromeMixin:
         except Exception:
             pass
 
-    def _tool_progress_note(self, display_name, running):
+    def _tool_progress_note(self, display_name, running, success=True):
         st = getattr(self, "_tool_prog_state", None)
         if not isinstance(st, dict):
             st = {"total": 0, "done": 0, "running": "", "log": []}
@@ -136,7 +136,8 @@ class FocusChromeMixin:
         else:
             st["done"] = int(st.get("done") or 0) + 1
             st["running"] = ""
-            st.setdefault("log", []).append("完成 " + display_name)
+            st.setdefault("log", []).append(
+                ("完成 " if success else "失败 ") + display_name)
         st["log"] = st["log"][-8:]
         self._refresh_tool_progress()
 

@@ -39,10 +39,13 @@ CASES = [
     ("agent.py", "超时恢复硬编码",
      ["        if _duration_over_budget(self, duration_s):  # v4.309 P2-3：配置预算非硬编码"],
      "        if duration_s and duration_s > 180:  # 扰动：硬编码", "B15", CR),
-    # P2-4: 停止时又发 finished → B18 红
-    ("agent_exec_mixin.py", "停止时不闭合卡片",
-     ["                _final_ok = (_okc and not self._stop_requested)"],
-     "                _final_ok = _okc  # 扰动：停止也记成功卡片", "B18", CR),
+    # v4.339: 去掉停止后的入口拦截（未开始调用仍会启动副作用）→ B18 红
+    ("agent_exec_mixin.py", "停止后无入口拦截",
+     ["                    if self._stop_requested:",
+      "                        _msg = \"⏹ 用户已停止，工具尚未开始执行。\"",
+      "                        return (_msg, [], None,",
+      "                                _unexecuted_result(_msg, \"stopped\"))"],
+     "                    pass  # 扰动：停止后仍启动排队工具", "B18", CR),
     # P2-5: 取消传播关掉 → B16 红
     ("task_graph.py", "取消不传播下游",
      ["                has_failed = any(t.status in (\"failed\", \"cancelled\")"],

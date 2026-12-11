@@ -383,6 +383,10 @@ class AgentExecMixin(object):
                 # v4.289.5：执行统一走 `_invoke_tool`（全仓唯一 exec_tool 调用点）。
                 def _exec_with_ctx(_name=name, _args=args, _sid=_ctx_sid,
                                   _dec_ctx=_dec):
+                    if self._stop_requested:
+                        _msg = "⏹ 用户已停止，工具尚未开始执行。"
+                        return (_msg, [], None,
+                                _unexecuted_result(_msg, "stopped"))
                     context_manager.set_default_sid(_sid)
                     return self._invoke_tool(mw, APP_DIR, _name, _args, _dec_ctx)
                 futures[pool.submit(_exec_with_ctx)] = (tc, t0, idx)
@@ -408,9 +412,9 @@ class AgentExecMixin(object):
                 _okc = self._tool_outcome(
                     _tr, name, result_str,
                     self._tool_result_looks_failed)[0]
-                # v4.309.0 P2-4：每个 started 都必须有 finished（含停止场景），
-                # 否则 UI 卡片停在 running 永久转圈。停止时按失败结算（不记成功）。
-                _final_ok = (_okc and not self._stop_requested)
+                # 每个 started 都必须有 finished。停止请求只阻止尚未提交的调用；
+                # 已提交工具按真实结果结算，保持 UI 与任务账本一致。
+                _final_ok = _okc
                 self._emit_tool_finished(name, result_str, idx, dt, _final_ok)
                 self._handle_tool_result(
                     tc, name, fn, result_str, deliverables, schedule,

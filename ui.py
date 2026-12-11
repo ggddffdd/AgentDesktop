@@ -5218,10 +5218,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     and self._show_tool_details()):
                 for _rec in sorted(self._live_tools.values(),
                                    key=lambda r: r.get("ui_seq", 0)):
-                    if _rec.get("status") == "done":
+                    if _rec.get("status") in ("done", "failed"):
                         self.chat_view.append(self._tool_card_html(
                             _rec["ui_seq"], _rec.get("display_name", ""),
-                            done=True, result_preview=_rec.get("result", "")))
+                            done=True, result_preview=_rec.get("result", ""),
+                            success=_rec.get("success", _rec.get("status") != "failed")))
                     else:
                         self.chat_view.append(self._tool_card_html(
                             _rec["ui_seq"], _rec.get("display_name", ""),
@@ -7809,7 +7810,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     }
 
     def _tool_card_html(self, ui_seq, display_name, args_preview="", done=False,
-                        result_preview=""):
+                        result_preview="", success=True):
         """v4.108 M-25：统一生成 live 工具卡 HTML（running/done 两态共用）。
         v4.291.0：名称/参数/结果在这里**统一** HTML 转义——调用方一律传原文，
         否则工具返回的 <script>/超长文本会撑坏聊天页 DOM。"""
@@ -7817,11 +7818,13 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         args_preview = html_mod.escape(str(args_preview or ""))
         result_preview = html_mod.escape(str(result_preview or ""))
         if done:
+            _state = "done" if success else "failed"
+            _mark = "✓" if success else "✕"
             return (
-                f'<div class="tool-card" id="live-tool-{ui_seq}" '
+                f'<div class="tool-card {_state}" id="live-tool-{ui_seq}" '
                 f'style="margin-left: 20px;">'
-                f'<span class="tool-dot done"></span>'
-                f'<span class="tool-name">{display_name} ✓</span>'
+                f'<span class="tool-dot {_state}"></span>'
+                f'<span class="tool-name">{display_name} {_mark}</span>'
                 f'<span class="tool-result">{result_preview}</span>'
                 f'</div>'
             )

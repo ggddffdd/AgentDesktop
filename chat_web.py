@@ -172,6 +172,9 @@ html, body {{ margin:0; padding:0; background: {t.get("bg", "#F7F8FC")};
 .tool-dot.running {{ background: {t.get("tool_running", "#FBBC04")};
   animation: pulse 1.2s infinite; }}
 .tool-dot.done {{ background: {t.get("tool_done", "#34A853")}; }}
+.tool-dot.failed {{ background: {t.get("danger", "#EA4335")}; }}
+.tool-card.failed {{ border-left: 3px solid {t.get("danger", "#EA4335")}; }}
+.tool-wrap .tool-card.failed {{ border-left-color: {t.get("danger", "#EA4335")}; }}
 @keyframes pulse {{ 50% {{ opacity: .35; }} }}
 .tool-name {{ font-weight: bold; color: {t.get("text", "#202124")}; }}
 .tool-args {{ color: {t.get("faint", "#6B7280")}; margin-left: 8px; }}
