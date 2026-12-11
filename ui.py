@@ -107,7 +107,7 @@ from ui_widgets import (  # noqa: F401
     InfoDialog, MultiLineInput, SessionManagerDialog, _EdgeResizeFilter,
     _NoWheelCombo, _NAV_ICONS, _brief_err, _session_preview, _nav_icon_pixmap,
     _make_avatar_label, _nav_icon_qicon, _skill_icon_name, resource_path,
-    build_workspace_shell, workspace_card,
+    build_workspace_shell, workspace_card, workspace_columns,
     clamp_dialog_to_screen, clamp_popup_to_screen, SKILL_ICON_MAP,
     SKILL_ICON_FALLBACK, _WM_NCHITTEST, _HTCLIENT, _HTCAPTION, _HTLEFT,
     _HTRIGHT, _HTTOP, _HTTOPLEFT, _HTTOPRIGHT, _HT_BOTTOM, _HT_BOTTOMLEFT,
@@ -1156,11 +1156,22 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # v4.291.0：长任务期间追加消息的三选一条（默认隐藏）
         self._build_pending_bar(ia_lay)
 
+        # 对话控制区：模式/路由信任状态/模型选择收进同一面板（v4.345.0）。
+        control_panel = QFrame()
+        control_panel.setObjectName("chatControlPanel")
+        control_panel.setStyleSheet(
+            f"QFrame#chatControlPanel{{background:{THEME['card']};"
+            f"border:1px solid {THEME['border']};border-radius:10px;}}")
+        control_lay = QVBoxLayout(control_panel)
+        control_lay.setContentsMargins(10, 6, 10, 6)
+        control_lay.setSpacing(4)
         persona_row = QHBoxLayout()
+        persona_row.setContentsMargins(0, 0, 0, 0)
         persona_row.setSpacing(8)
         self.persona_combo = _NoWheelCombo()
         self.persona_combo.setFixedHeight(32)
         self.persona_combo.setMinimumWidth(160)
+        self.persona_combo.setMaximumWidth(240)
         self.persona_combo.setToolTip("只聊天 / 助手做事（推荐）/ 尽量自己做")
         self._fill_persona_combo(self.persona_combo)
         self.persona_combo.activated.connect(self._on_persona_picked)
@@ -1179,20 +1190,14 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # v4.291.0：普通回答 / 执行任务的入口状态，自动切换时徽章直接变色
         self._build_route_badge(persona_row)
         persona_row.addStretch(1)
-        ia_lay.addLayout(persona_row)
 
         # v4.109：状态行 = 左状态文字 + 右模型选择（Auto 智能路由 / 手动锁定档位）
-        _top_row = QWidget()
-        _top_lay = QHBoxLayout(_top_row)
-        _top_lay.setContentsMargins(0, 0, 0, 0)
-        _top_lay.setSpacing(8)
         self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet(
-            # v4.197.0：字号 11→12 后 min-height 必须同步抬到 16px，
-            # 否则 12px 字（实际行高约 15-16px）会被 12px 容器裁掉底部 ——
-            # 提字号反而更难读。
+            # v4.197.0：字号 12px 行高约 15-16px，min-height 须 ≥16px 防裁底。
             f"color:{THEME['faint']};font-size:{THEME['font_micro']};min-height:16px;")
-        _top_lay.addWidget(self.status_label, 1)
+        self.status_label.setMinimumHeight(16)
         self.chat_model_combo = _NoWheelCombo()
         self.chat_model_combo.setFixedHeight(28)
         self.chat_model_combo.setMinimumWidth(150)
@@ -1209,13 +1214,12 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"QComboBox QAbstractItemView{{background:{THEME['card']};"
             f"border:1px solid {THEME['border']};"
             f"selection-background-color:{THEME['accent']};}}")
-        # v4.149.0：currentIndexChanged → activated。前者连滚轮滑过/键盘上下/
-        # 程序化 setCurrentIndex 都会触发 `_on_model_combo_changed` 把 model_lock
-        # 写进 config.json（等于静默锁死档位、Auto 路由被绕过）；activated 只在
-        # 用户真选时发出，语义正确且与设置弹层口径一致。
+        # v4.149.0：用 activated 而非 currentIndexChanged——后者滚轮/键盘/程序化 setCurrentIndex 都会触发，静默锁死 model_lock 绕过 Auto 路由；activated 只在用户真选时发。
         self.chat_model_combo.activated.connect(self._on_model_combo_changed)
-        _top_lay.addWidget(self.chat_model_combo, 0)
-        ia_lay.addWidget(_top_row)
+        persona_row.addWidget(self.chat_model_combo, 0)
+        control_lay.addLayout(persona_row)
+        control_lay.addWidget(self.status_label)
+        ia_lay.addWidget(control_panel)
 
         self.skill_bar = QWidget()
         self.skill_bar.setVisible(False)
@@ -2287,7 +2291,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             page, "生图 · Agnes Image",
             f"模型：{self.cfg.get('image_gen_model','agnes-image-2.1-flash')}　尺寸可在下方选择")
         form_card, form_lay = workspace_card()
-        lay.addWidget(form_card)
 
         # ---- 参数行：尺寸下拉 ----
         opt_row = QHBoxLayout()
@@ -2357,7 +2360,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"border-radius:10px;padding:8px;font-size:13px;color:{THEME['text']};}}")
         self.image_result.itemDoubleClicked.connect(self._open_image_result)
         result_lay.addWidget(self.image_result, 1)
-        lay.addWidget(result_card, 1)
+        workspace_columns(lay, form_card, result_card,
+                          form_stretch=4, result_stretch=6,
+                          form_min_width=340, result_min_width=300)
 
     def _gen_image(self):
         prompt = self.image_prompt.toPlainText().strip()
@@ -2423,7 +2428,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             page, "生视频 · Agnes Video",
             "文生视频 / 图生视频（Agnes 直连，免费）。生成可能需数分钟，请耐心等待。")
         form_card, form_lay = workspace_card()
-        lay.addWidget(form_card)
 
         self.video_prompt = QTextEdit()
         self.video_prompt.setFixedHeight(90)
@@ -2585,7 +2589,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"border-radius:10px;padding:8px;font-size:13px;color:{THEME['text']};}}")
         self.video_result.itemDoubleClicked.connect(self._open_video_result)
         result_lay.addWidget(self.video_result, 1)
-        lay.addWidget(result_card, 1)
+        workspace_columns(lay, form_card, result_card,
+                          form_stretch=6, result_stretch=4,
+                          form_min_width=420, result_min_width=300)
 
     def _gen_video(self):
         prompt = self.video_prompt.toPlainText().strip()

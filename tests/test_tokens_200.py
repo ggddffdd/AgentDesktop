@@ -439,6 +439,24 @@ if os.path.isfile(FIXTURE):
 
     # v4.300.0 新增侧栏会话行、搜索框、轻导航及欢迎页快速操作条。
     # 23 个词条、25 个实例全部使用既有 THEME/token；写死数量，后续多一条仍会红。
+    # v4.345.0（对话主页控制项整理）：新增单一控制面板 + 生成工作台并排布局。
+    # 全部复用既有 THEME token，属「新增控件实例」非「样式走样」，按登记制吸收。
+    # 各条数写死，多来一份照样红。
+    KNOWN_ADDITIONS_345 = {
+        "ui.py": collections.Counter({
+            ('QFrame#chatControlPanel', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px"}'): 1,
+        }),
+        "ui_widgets.py": collections.Counter({
+            ('QScrollArea', '{"background": "transparent", "border": "none"}'): 1,
+            ('QSplitter', '{"background": "transparent", "border": "none"}'): 1,
+            ('', '{"QSplitter": ":handle"}'): 1,
+            ('QSplitter::handle', '{"background": "#E5E7EB", "margin": "0 2px"}'): 1,
+        }),
+        "digital_twin_panel.py": collections.Counter({
+            ('', '{"background": "transparent"}'): 1,
+        }),
+    }
+
     KNOWN_ADDITIONS_300 = {
         "ui.py": collections.Counter({
             ('', '{"background": "rgba(26,115,232,0.08)", "border-radius": "10px", "color": "#1A73E8", "font-size": "12px", "font-weight": "600", "padding": "6px 12px"}'): 1,
@@ -511,6 +529,7 @@ if os.path.isfile(FIXTURE):
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_301.get(fn, collections.Counter())
+                     + KNOWN_ADDITIONS_345.get(fn, collections.Counter())
                      + KNOWN_MIGRATION_TARGETS_216.get(fn, collections.Counter()))
         # 扣掉已登记的有意迁移后，剩下的差异必须为零
         rest_before = cb - ca - known
@@ -683,7 +702,8 @@ _raw_scroll, _n_scroll = _scan_scroll(ROOT)
 check("F1 透明滚动区裸写残留 == 0", _raw_scroll == 0, f"实测残留 {_raw_scroll}")
 # v4.301.0：导演台/设置两处独立滚动区收进共享骨架（14 - 2 + 1 = 13）。
 # v4.330.0：ConfirmDialog 确认内容滚动区新增 1 处（13 + 1 = 14）。
-check("F2 scroll_transparent 调用点 == 14", _n_scroll == 14, f"实测 {_n_scroll}")
+# v4.345.0：workspace_columns 生成工作台配置列滚动区 +1（14 + 1 = 15）。
+check("F2 scroll_transparent 调用点 == 15", _n_scroll == 15, f"实测 {_n_scroll}")
 _sr = dict(Q.iter_rules(tq.scroll_transparent())).get("QScrollArea", {})
 check("F3 scroll_transparent 输出属性集合正确",
       frozenset(_sr.items())

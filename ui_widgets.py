@@ -11,7 +11,7 @@ _NoWheelCombo、_EdgeResizeFilter、TaskStatusStrip、RES_PRESETS、_NAV_ICONS�
 from PySide6.QtCore import (QAbstractNativeEventFilter, QByteArray, QPoint, QRect, Qt, Signal)
 from PySide6.QtGui import (QIcon, QPainter, QPixmap)
 from PySide6.QtSvg import (QSvgRenderer)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget)
 import ctypes
 import os
 import re
@@ -146,6 +146,33 @@ def workspace_card():
     lay.setContentsMargins(20, 18, 20, 18)
     lay.setSpacing(12)
     return card, lay
+
+
+def workspace_columns(layout, form_widget, result_widget, *,
+                      form_stretch=1, result_stretch=1,
+                      form_min_width=360, result_min_width=300):
+    """生成类工作区：左侧配置独立滚动，右侧结果保持可见。"""
+    form_widget.setMinimumWidth(int(form_min_width))
+    result_widget.setMinimumWidth(int(result_min_width))
+    form_scroll = QScrollArea()
+    form_scroll.setWidgetResizable(True)
+    form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    form_scroll.setFrameShape(QFrame.NoFrame)
+    form_scroll.setStyleSheet(scroll_transparent())
+    form_scroll.setWidget(form_widget)
+
+    splitter = QSplitter(Qt.Horizontal)
+    splitter.setChildrenCollapsible(False)
+    splitter.setHandleWidth(6)
+    splitter.setStyleSheet(
+        f"QSplitter{{background:transparent;border:none;}}"
+        f"QSplitter::handle{{background:{THEME['border']};margin:0 2px;}}")
+    splitter.addWidget(form_scroll)
+    splitter.addWidget(result_widget)
+    splitter.setStretchFactor(0, max(1, int(form_stretch)))
+    splitter.setStretchFactor(1, max(1, int(result_stretch)))
+    layout.addWidget(splitter, 1)
+    return splitter
 
 
 def _brief_err(exc, limit=160):

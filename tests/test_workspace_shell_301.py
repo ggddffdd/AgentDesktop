@@ -87,7 +87,13 @@ for name, seg in (("生图", IMG), ("生视频", VIDEO), ("数字人", TWIN_BUIL
                   ("导演台", DIRECTOR_BUILD), ("工具", TOOLS),
                   ("任务", AUTO_BUILD), ("设置", SETTINGS)):
     check("B-%s 使用 build_workspace_shell" % name, "build_workspace_shell(" in seg)
-check("B8 数字人正文可滚动，不再压缩全部控件", "scroll=True" in TWIN_BUILD)
+# v4.345.0：数字人正文滚动由 workspace_columns 的参数列 QScrollArea 提供
+# （参数/结果并排、参数列独立滚动），不再是整页 scroll=True。语义更强：
+# 既要 build_twin_panel 真的接入 workspace_columns，也要该函数真有可缩放滚动区。
+_WS_COLS = fn_seg(UW, "workspace_columns")
+check("B8 数字人参数列经 workspace_columns 独立滚动，不再压缩全部控件",
+      "workspace_columns(" in TWIN_BUILD
+      and "QScrollArea()" in _WS_COLS and "setWidgetResizable(True)" in _WS_COLS)
 check("B9 导演台正文可滚动且底部导演对话仍在页外层", "scroll=True" in DIRECTOR_BUILD
       and "outer.addWidget(bar)" in DIRECTOR_BUILD)
 check("B10 设置保留滚动正文", "scroll=True" in SETTINGS)

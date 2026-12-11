@@ -24,13 +24,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTextEdit, QLineEdit,
-    QSpinBox, QComboBox, QListWidget, QListWidgetItem, QFileDialog, QSizePolicy,
+    QSpinBox, QComboBox, QListWidget, QListWidgetItem, QFileDialog, QSizePolicy, QGridLayout,
     QGroupBox, QFrame, QMenu, QCheckBox, QWidget,
 )
 from PySide6.QtGui import QPixmap, QIcon, QAction
 from PySide6.QtCore import Qt, QSize, QThread, Signal
 
-from ui import THEME, _GenThread, RES_PRESETS
+from ui import THEME, _GenThread, RES_PRESETS, workspace_columns
 from config import APP_DIR
 import tools as tools_mod
 import vision_qc as vq
@@ -110,7 +110,12 @@ def build_twin_panel(app):
         page, "数字人分身 · 我自己",
         "本人形象 + 口播台词 → 数字人口播视频（Agnes 直连，免费）。"
         "长台词自动分段生成并拼接，段间用上一片段末帧接力（脸不跳变）；"
-        "成片自动烧录「AI 生成」标识。", scroll=True)
+        "成片自动烧录「AI 生成」标识。")
+    form_body = QWidget()
+    form_body.setStyleSheet("background:transparent;")
+    form_lay = QVBoxLayout(form_body)
+    form_lay.setContentsMargins(0, 0, 0, 0)
+    form_lay.setSpacing(12)
 
     # ---------------- 本人形象库 ----------------
     avatar_box = QGroupBox("本人形象（参考图）")
@@ -170,7 +175,7 @@ def build_twin_panel(app):
     btn_row.addWidget(del_btn)
     right_col.addLayout(btn_row)
     ab_lay.addLayout(right_col)
-    lay.addWidget(avatar_box)
+    form_lay.addWidget(avatar_box)
 
     app.twin_selected_portrait = None
     _refresh_twin_portraits(app)
@@ -219,7 +224,7 @@ def build_twin_panel(app):
     bg_btn_row.addWidget(bg_clear)
     bg_col.addLayout(bg_btn_row)
     bg_lay.addLayout(bg_col)
-    lay.addWidget(bg_box)
+    form_lay.addWidget(bg_box)
     app.twin_bg_image = None
 
     # ---------------- 衣橱 / 场景 + 口播台词 ----------------
@@ -262,11 +267,12 @@ def build_twin_panel(app):
     app.twin_dialogue.textChanged.connect(lambda: _update_twin_seg_preview(app))
     mid.addLayout(dia, 1)
 
-    lay.addLayout(mid)
+    form_lay.addLayout(mid)
 
     # ---------------- 选项行 ----------------
-    opt = QHBoxLayout()
-    opt.setSpacing(12)
+    opt = QGridLayout()
+    opt.setHorizontalSpacing(12)
+    opt.setVerticalSpacing(8)
 
     dur_lab = QLabel("每段时长")
     dur_lab.setStyleSheet(label_body())
@@ -274,7 +280,7 @@ def build_twin_panel(app):
         "Agnes 单次生成上限 12 秒——这是「每一段」的时长，不是整条视频的长度。\n"
         "长口播会按这个秒数**自动切成多段**，逐段生成后再拼成一整条长视频，\n"
         "所以整条视频的总时长不受 12 秒限制（口播框下方会实时显示将切成几段 / 共多少秒）。")
-    opt.addWidget(dur_lab)
+    opt.addWidget(dur_lab, 0, 0)
     app.twin_duration = QSpinBox()
     # 新版 agnes-video-2.5-flash 单段时长合法范围 4~12 秒（旧版 3~16s）
     app.twin_duration.setRange(4, 12)
@@ -284,18 +290,19 @@ def build_twin_panel(app):
     app.twin_duration.valueChanged.connect(lambda _v: _update_twin_seg_preview(app))
     app.twin_duration.setFixedHeight(34)
     app.twin_duration.setStyleSheet(_combo_style())
-    opt.addWidget(app.twin_duration)
+    opt.addWidget(app.twin_duration, 0, 1)
 
     res_lab = QLabel("分辨率")
     res_lab.setStyleSheet(label_body())
-    opt.addWidget(res_lab)
+    opt.addWidget(res_lab, 0, 2)
     app.twin_resolution = QComboBox()
     for label, val in RES_PRESETS:
         app.twin_resolution.addItem(label, val)
     app.twin_resolution.setCurrentIndex(2)  # 默认竖屏 768×1152
     app.twin_resolution.setFixedHeight(34)
     app.twin_resolution.setStyleSheet(_combo_style())
-    opt.addWidget(app.twin_resolution, 1)
+    opt.addWidget(app.twin_resolution, 0, 3)
+    opt.setColumnStretch(3, 1)
 
     # 保持原图背景：默认开。关掉才允许模型按「场景描述」另造背景。
     app.twin_keep_bg = QCheckBox("保持原图背景")
@@ -305,14 +312,16 @@ def build_twin_panel(app):
         "不勾选：模型会按「衣橱 / 场景描述」重新生成背景。")
     app.twin_keep_bg.setStyleSheet(
         _chk_style())
-    opt.addWidget(app.twin_keep_bg)
+    opt.addWidget(app.twin_keep_bg, 1, 0, 1, 4)
+    form_lay.addLayout(opt)
 
+    act = QHBoxLayout()
     gen_btn = QPushButton("生成分身口播视频")
     gen_btn.setFixedHeight(36)
     gen_btn.setCursor(Qt.PointingHandCursor)
     gen_btn.setStyleSheet(_btn_accent_style())
     gen_btn.clicked.connect(lambda: _twin_generate(app))
-    opt.addWidget(gen_btn)
+    act.addWidget(gen_btn)
     app.twin_gen_btn = gen_btn  # v4.186.0（P1-8）：运行期可由状态回调禁用/恢复
 
     # v4.186.0（P1-8）：停止按钮。原实现 TwinGenThread.cancel() 是死代码（零调用），
@@ -333,9 +342,10 @@ def build_twin_panel(app):
             bd=THEME["danger_border"], hov=THEME["danger_hover_bg"],
             dis=THEME["faint"], bd2=THEME["border"]))
     stop_btn.clicked.connect(lambda: _twin_stop(app))
-    opt.addWidget(stop_btn)
+    act.addWidget(stop_btn)
     app.twin_stop_btn = stop_btn
-    lay.addLayout(opt)
+    act.addStretch(1)
+    form_lay.addLayout(act)
 
     # ---------------- 增强选项：默认收起，安全项仍保持勾选 ----------------
     app.twin_more_opts = QCheckBox("更多选项")
@@ -343,9 +353,9 @@ def build_twin_panel(app):
     app.twin_more_opts.setToolTip(
         "AI 标识、质检、形象锁定和全部重做。收起来不会改掉这些勾选。")
     app.twin_more_opts.setStyleSheet(_chk_style())
-    lay.addWidget(app.twin_more_opts)
+    form_lay.addWidget(app.twin_more_opts)
     app.twin_more_box = QWidget()
-    opt2 = QHBoxLayout(app.twin_more_box)
+    opt2 = QGridLayout(app.twin_more_box)
     opt2.setSpacing(12)
 
     app.twin_ai_mark = QCheckBox("🏷 烧录 AI 标识")
@@ -381,23 +391,22 @@ def build_twin_panel(app):
         "的段**（断点续跑）——差一段不必整条重跑，不重复消耗生成额度。\n"
         "勾上：无视上次进度，所有段全部重新生成。")
 
-    for c in (app.twin_ai_mark, app.twin_qc, app.twin_ref_lock,
-              app.twin_force_redo):
+    for i, c in enumerate((app.twin_ai_mark, app.twin_qc, app.twin_ref_lock,
+                           app.twin_force_redo)):
         c.setStyleSheet(_chk_style())
-        opt2.addWidget(c)
-    opt2.addStretch(1)
-    lay.addWidget(app.twin_more_box)
+        opt2.addWidget(c, i // 2, i % 2)
+    opt2.setColumnStretch(1, 1)
+    form_lay.addWidget(app.twin_more_box)
     app.twin_more_box.setVisible(False)
     app.twin_more_opts.toggled.connect(app.twin_more_box.setVisible)
 
     app.twin_status = QLabel("")
     app.twin_status.setStyleSheet(label_second())
-    lay.addWidget(app.twin_status)
     app.twin_qc_banner = QLabel("")
     app.twin_qc_banner.setWordWrap(True)
     from theme_qss import qc_skip_banner
     app.twin_qc_banner.setStyleSheet(qc_skip_banner())
-    lay.addWidget(app.twin_qc_banner)
+    form_lay.addWidget(app.twin_qc_banner)
     _refresh_twin_qc_banner(app)
 
     # ---------------- 结果列表 ----------------
@@ -411,6 +420,8 @@ def build_twin_panel(app):
     result_hint.setStyleSheet(label_second())
     result_top.addWidget(result_hint)
     result_lay.addLayout(result_top)
+    result_lay.addWidget(app.twin_status)
+    result_lay.addWidget(app.twin_qc_banner)
     app.twin_paths = []
     app.twin_result = QListWidget()
     app.twin_result.setMinimumHeight(120)
@@ -419,7 +430,9 @@ def build_twin_panel(app):
         f"border-radius:10px;padding:8px;font-size:13px;color:{THEME['text']};}}")
     app.twin_result.itemDoubleClicked.connect(lambda it: _twin_open_result(app, it))
     result_lay.addWidget(app.twin_result, 1)
-    lay.addWidget(result_card, 1)
+    workspace_columns(lay, form_body, result_card,
+                      form_stretch=3, result_stretch=2,
+                      form_min_width=420, result_min_width=300)
 
     # 若尚未添加任何本人照片，给个引导
     if not app.twin_selected_portrait:
