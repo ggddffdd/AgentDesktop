@@ -7997,24 +7997,23 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # v4.125 M-01：用户暂停 **或** 可续的自动停止（超时/熔断/步数耗尽）都给
         # 「继续」入口——检查点已 mark_paused 保留，没理由藏按钮。
         resumable = stopped or getattr(w, "_resumable_stop", False)
-        # v4.189~196 回复自动回验链：绑本轮会话逐层 grep（细节见 ui_audit_mixin）。
+        # v4.189~196 回复自动回验链：绑本轮会话逐层 grep；v4.343 逐项异常隔离（细节见 ui_audit_mixin）。
         _audit_session_prev = getattr(self, "_audit_session_override", None)
         self._audit_session_override = self._agent_write_session(worker)
-        _audit_warn_count = 0
+        _audit_failed = False
         try:
-            self._audit_reply_citations()       # ③ 引用回验
-            self._audit_attachment_reads()      # ④ 附件必读回验
-            self._audit_partial_reads()         # ⑤ 部分读取回验
-            self._audit_count_claims()          # ⑧ 可数事实计数回验
-            self._audit_claim_evidence()        # ⑩ 断言-证据绑定回验
-            self._audit_tone_evidence()         # ⑬ 语气-证据等级匹配
-            _audit_warn_count = self._round_critical_warns()
-            self._commit_staged_memory(w)       # v4.334.0 核验全跑完才提交记忆
+            for _audit_name in ("_audit_reply_citations", "_audit_attachment_reads", "_audit_partial_reads",
+                                "_audit_count_claims", "_audit_claim_evidence", "_audit_tone_evidence"):
+                try:
+                    getattr(self, _audit_name)()
+                except Exception:
+                    _audit_failed = True
+                    log.exception("Agent 收尾核验失败: %s", _audit_name)
+            _audit_warn_count, _ = self.finish_audit_memory(w, _audit_failed)
         finally:
             self._audit_session_override = _audit_session_prev
-        _review_notice = (f"自动核验发现 {_audit_warn_count} 条关键警示，请复核"
-                          if _audit_warn_count and not resumable and not _terminal_issue
-                          else "")
+        _review_notice = self.audit_review_notice(
+            _audit_failed, _audit_warn_count, resumable, _terminal_issue)
         try:
             _tid = getattr(self, "_task_agent", "")
             if _tid:

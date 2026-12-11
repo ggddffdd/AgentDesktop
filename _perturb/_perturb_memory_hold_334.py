@@ -40,8 +40,9 @@ CASES = [
     ('V7 不清暂存', UA,
      '        w._memory_staged = None\n',
      '        pass  # 扰动\n'),
+    # v4.343：记忆提交外移为 finish_audit_memory，锚点同步；删掉它 → R4 i_mem=-1 翻红。
     ('V8 ui.py 不提交', UI,
-     '        self._commit_staged_memory(w)   # v4.334.0 P1-14：核验全跑完才提交自动记忆\n',
+     '            _audit_warn_count, _ = self.finish_audit_memory(w, _audit_failed)\n',
      ''),
 ]
 

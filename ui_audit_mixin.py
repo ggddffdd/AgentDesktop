@@ -8,6 +8,7 @@ ChatWindow(ChatAuditMixin, QMainWindow) 继承接入，方法体逐行搬移零�
 self.store / self._extract_text 等运行时属性仍由 ChatWindow 提供。
 """
 import evidence
+import logging
 import html as html_mod
 import json
 import os
@@ -153,7 +154,7 @@ class ChatAuditMixin:
             return False
         return True
 
-    def _commit_staged_memory(self, worker=None):
+    def _commit_staged_memory(self, worker=None, force_hold_reason=""):
         """_on_agent_done 在全部回答审计跑完后调：提交本轮暂存的自动记忆。
 
         本轮有 critical 警示 → 原本能直接入库的也转待确认（不丢，等人点头）；
@@ -165,16 +166,56 @@ class ChatAuditMixin:
         if not staged:
             return None
         w._memory_staged = None
-        try:
-            n = self._round_critical_warns()
-            hold = (self.MEMORY_HOLD_REASON % n) if n else ""
-        except Exception:
-            hold = "核验结果读取失败，自动提取的记忆先放待确认区"
+        if force_hold_reason:
+            hold = str(force_hold_reason)
+        else:
+            try:
+                n = self._round_critical_warns()
+                hold = (self.MEMORY_HOLD_REASON % n) if n else ""
+            except Exception:
+                hold = "核验结果读取失败，自动提取的记忆先放待确认区"
         try:
             w._commit_remember(staged, hold_reason=hold)
         except Exception:
             pass
         return hold
+
+    # v4.343.0：收尾核验异常隔离的文案与暂存处置（从 ui.py 外移，守 ui.py < 9900 行）。
+    # 核验执行失败 / 结果读取失败 → 自动记忆转待确认；任务卡提示需复核。
+    _AUDIT_EXEC_FAIL_HOLD = "自动核验执行失败，自动提取的记忆先放待确认区"
+    _AUDIT_READ_FAIL_HOLD = "核验结果读取失败，自动提取的记忆先放待确认区"
+    _AUDIT_REVIEW_FAIL = "自动核验执行异常，请复核（如有自动记忆，已转待确认）"
+
+    @staticmethod
+    def audit_review_notice(failed, warn_count, resumable, terminal_issue):
+        """核验失败/关键警示 → 需复核文案；暂停或已终止的任务不抢戏。"""
+        if resumable or terminal_issue:
+            return ""
+        if failed:
+            return ChatAuditMixin._AUDIT_REVIEW_FAIL
+        if warn_count:
+            return "自动核验发现 %s 条关键警示，请复核" % warn_count
+        return ""
+
+    def finish_audit_memory(self, worker, failed):
+        """核验链跑完后定暂存原因并提交记忆。
+
+        failed=True（核验抛异常）→ 不重读警示，直接转待确认；否则读警示数，
+        读不到也 fail-closed 转待确认。返回 (警示数, hold_reason)。
+        """
+        if failed:
+            hold = self._AUDIT_EXEC_FAIL_HOLD
+            n = 0
+        else:
+            try:
+                n = self._round_critical_warns()
+                hold = (self.MEMORY_HOLD_REASON % n) if n else ""
+            except Exception:
+                logging.getLogger("dsdesktop").exception("Agent 收尾核验结果读取失败")
+                hold = self._AUDIT_READ_FAIL_HOLD
+                n = 0
+        self._commit_staged_memory(worker, force_hold_reason=hold)
+        return n, hold
 
     def _audit_warn_record(self, warn, severity="critical"):
         """v4.291.0：警示统一落「执行记录」；critical 才在最终答复旁突出显示。

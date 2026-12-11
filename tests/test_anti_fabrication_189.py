@@ -146,9 +146,14 @@ def main():
           w1.chat_view.items == [],
           str(w1.chat_view.items)[:60])
     _od = inspect.getsource(UI.ChatWindow._on_agent_done)
+    # v4.343：核验链从 6 行显式调用改为循环 + getattr（逐项异常隔离）；
+    # 锚点从 `self._audit_reply_citations()` 改为核验名字符串 + 动态调用，
+    # 仍断言「核验链接在 _flush_render 之前」，检查力度不降。
     check("D1c _on_agent_done 末尾有 _flush_render 统一渲染",
           "_flush_render()" in _od
-          and _od.index("_audit_reply_citations()") < _od.index("_flush_render()"))
+          and '"_audit_reply_citations"' in _od
+          and "getattr(self, _audit_name)()" in _od
+          and _od.index('"_audit_reply_citations"') < _od.index("_flush_render()"))
     _acomb = (inspect.getsource(UI.ChatWindow._audit_reply_citations)
               + inspect.getsource(UI.ChatWindow._audit_attachment_reads))
     check("D1d 两个校验器内均无 chat_view.append（重复卡根因）",
@@ -248,7 +253,7 @@ def main():
           'm.get("role") == "audit_warn"' in _all_src)
     check("E2 导出 HTML/MD/DOCX 三处 elif 分支",
           _all_src.count('elif m.get("role") == "audit_warn"') >= 3)
-    check("E3 _on_agent_done 接线回验器", "self._audit_reply_citations()" in _usrc)
+    check("E3 _on_agent_done 接线回验器", '"_audit_reply_citations"' in _usrc)
 
     print("=== [G] 批④ 附件必读 + 行为回验 ===")
     check("G1 纪律常量四要素",
@@ -340,7 +345,7 @@ def main():
           not any(m.get("role") == "audit_warn"
                   for m in wF.store.active().messages))
     # G12 行为回验接线 _on_agent_done
-    check("G12 _on_agent_done 接线", "self._audit_attachment_reads()" in _usrc)
+    check("G12 _on_agent_done 接线", '"_audit_attachment_reads"' in _usrc)
 
     print("=== [H] 拖拽添加附件 ===")
     check("H1 ChatWindow 三方法存在",
@@ -547,8 +552,9 @@ def main():
                   for m in wI7.store.active().messages))
 
         _ui_src = inspect.getsource(UI.ChatWindow._on_agent_done)
+        # v4.343：核验链改为循环 + getattr，锚点从调用字面量改为核验名字符串。
         check("I8 _on_agent_done 已挂 _audit_partial_reads",
-              "_audit_partial_reads()" in _ui_src)
+              '"_audit_partial_reads"' in _ui_src)
     except Exception as e:
         check("I 组批⑤探针", False, str(e)[:120])
 

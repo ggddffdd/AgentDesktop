@@ -214,8 +214,9 @@ def part_e_wiring():
     mixin_src = io.open(os.path.join(_ROOT, "ui_audit_mixin.py"),
                         encoding="utf-8").read()
     check("E1 定义了 _audit_tone_evidence", "def _audit_tone_evidence" in mixin_src)
-    idx_call = ui_src.find("self._audit_tone_evidence()")
-    idx_chain = ui_src.find("self._audit_claim_evidence()")
+    # v4.343：核验链改为循环 + getattr，锚点从显式调用改为核验名字符串，顺序断言不变。
+    idx_call = ui_src.find('"_audit_tone_evidence"')
+    idx_chain = ui_src.find('"_audit_claim_evidence"')
     check("E2 已挂进 _on_agent_done 收尾链", idx_call > 0)
     check("E3 挂在批⑩ 之后（不抢旧层的活）", idx_call > idx_chain > 0,
           "call=%s chain=%s" % (idx_call, idx_chain))

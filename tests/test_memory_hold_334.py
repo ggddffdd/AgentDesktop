@@ -185,9 +185,11 @@ def part_static():
     tree = ast.parse(src)
     fn = next((n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_on_agent_done"), None)
     body = ast.get_source_segment(src, fn) if fn else ""
-    i_tone = body.find("self._audit_tone_evidence()")
-    i_cit = body.find("self._audit_reply_citations()")
-    i_mem = body.find("self._commit_staged_memory(")
+    # v4.343：核验链改为循环 + getattr、记忆提交外移为 finish_audit_memory；
+    # 锚点语义不变——核验名字符串在前，提交记忆在后，清进度在最后。
+    i_tone = body.find('"_audit_tone_evidence"')
+    i_cit = body.find('"_audit_reply_citations"')
+    i_mem = body.find("self.finish_audit_memory(")
     i_clr = body.find("self._clear_tool_progress()")
     check("R4 _on_agent_done 提交暂存记忆", i_mem >= 0)
     check("R4 在全部审计之后", i_mem > i_tone >= 0 and i_mem > i_cit >= 0, (i_cit, i_tone, i_mem))
