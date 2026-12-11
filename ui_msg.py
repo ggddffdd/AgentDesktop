@@ -1012,8 +1012,9 @@ def fit_agent_runtime_messages(messages, max_messages=60, char_budget=60000,
         cap_count += int(bool(changed))
 
     def _countable(m):
-        return (isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")
-                and not m.get("_internal"))
+        # Internal instructions are retained as context anchors, but they still
+        # consume the same request budget and must displace older chat history.
+        return isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")
 
     def _chars(items):
         total = 0

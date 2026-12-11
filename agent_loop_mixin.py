@@ -30,7 +30,7 @@ import hashlib
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.337.0"
+VERSION = "v4.338.0"
 
 
 class AgentLoopMixin(object):

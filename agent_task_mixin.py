@@ -37,7 +37,7 @@ import tool_contract  # v4.258.0（P1-6）：成败判定归一到单一真源�
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.337.0"
+VERSION = "v4.338.0"
 
 
 class AgentTaskMixin(object):
@@ -184,6 +184,22 @@ class AgentTaskMixin(object):
                 _ts.current_step = int(step)
         except Exception:
             pass
+
+    def _append_auto_resume_hint(self, max_steps, goal_hint):
+        """Keep one current auto-resume instruction instead of stacking system prompts."""
+        prefix = "【自动续跑提示】"
+        self.messages = [
+            m for m in self.messages
+            if not (isinstance(m, dict) and m.get("role") == "system"
+                    and str(m.get("content", "")).startswith(prefix))
+        ]
+        self.messages.append({
+            "role": "system",
+            "content": (f"{prefix}上一轮 Agent 已在 {max_steps} 步内执行了部分操作"
+                        f"（请先阅读历史中的工具调用与结果）。任务尚未完成，请继续推进原始目标"
+                        f"（{goal_hint}），直接从断点接着干，禁止再说「我来搜索/我开始」之类"
+                        f"的空话，必须调用真实工具推进。"),
+        })
 
     def _tstate_resume_step(self, base_steps, rstep):
         """续跑轮调：步号**延续**（base + 本轮），不归零。"""
@@ -420,7 +436,9 @@ class AgentTaskMixin(object):
                 tool_calls=int(tool_calls or 0),
                 outcome=self._infer_outcome(
                     steps=int(steps or 0), duration_s=float(duration_s or 0),
-                    max_steps=int(getattr(self, "_max_steps", 0) or 0)),
+                    max_steps=int(getattr(self, "_max_steps", 0) or 0),
+                    step_limit_exhausted=(getattr(self, "_resumable_reason", "")
+                                          in ("max_steps", "resume_exhausted"))),
             )
         except Exception:
             pass

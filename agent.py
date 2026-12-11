@@ -772,7 +772,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
             # 现改为「目标完成 + 工具成功 + 校验通过三者齐备才算 success」。
             outcome = self._infer_outcome(
                 steps=steps, duration_s=duration_s,
-                max_steps=getattr(self, "_max_steps", MAX_AGENT_STEPS))
+                max_steps=getattr(self, "_max_steps", MAX_AGENT_STEPS),
+                step_limit_exhausted=(getattr(self, "_resumable_reason", "")
+                                      in ("max_steps", "resume_exhausted")))
             # 每个非 success 结局都要留一句「下次怎么避开」，
             # 否则轨迹只记了失败、没沉淀教训，下次照样踩同一个坑。
             pitfall = self._PITFALL_HINT.get(
@@ -1473,15 +1475,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                 _goal_hint = self._goal_hint() or "（未知原始目标）"
                 if len(_goal_hint) > 400:
                     _goal_hint = _goal_hint[:400] + "…"
-                self.messages.append({
-                    "role": "system",
-                    "content": (
-                        f"【自动续跑提示】上一轮 Agent 已在 {self._max_steps} 步内执行了部分操作"
-                        f"（请先阅读历史中的工具调用与结果）。任务尚未完成，请继续推进原始目标"
-                        f"（{_goal_hint}），直接从断点接着干，禁止再说「我来搜索/我开始」之类"
-                        f"的空话，必须调用真实工具推进。"
-                    ),
-                })
+                self._append_auto_resume_hint(self._max_steps, _goal_hint)
                 # 续跑：复用同一 worker 实例，重置步数计数器但保留 messages 上下文
                 self._force_next = True
                 self._tstate_resume_reset_nudge()  # v4.225：续跑轮可再补一轮
@@ -1646,7 +1640,8 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
             # v4.107：隔离会话跳过——导演会话的经验不该进全局经验库。
             if not self._isolated:
                 self._persist_task_memory(mw, duration_s=round(time.time() - _t0, 1),
-                                          steps=step)
+                                          steps=int(getattr(getattr(self, "_tstate", None),
+                                                            "current_step", 0) or step))
             self.render.emit()
         except Exception as e:
             # 收尾归档失败不影响本轮收尾，绝不吞掉 done.emit()
@@ -1654,7 +1649,10 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         finally:
             self._stop_heartbeat()  # v4.58：心跳线程随 agent 结束关闭
             _duration = round(time.time() - _t0, 1)
-            self._trace_run_done(_tracer, step if "step" in locals() else 0,
+            _final_steps = int(getattr(getattr(self, "_tstate", None),
+                                       "current_step", 0)
+                               or (step if "step" in locals() else 0))
+            self._trace_run_done(_tracer, _final_steps,
                                  _duration, _total_tools)
             self.done.emit()
 
@@ -2304,7 +2302,8 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
                 return False
         return True
 
-    def _infer_outcome(self, steps=0, duration_s=0, max_steps=0):
+    def _infer_outcome(self, steps=0, duration_s=0, max_steps=0,
+                       step_limit_exhausted=None):
         """v4.195 批⑪：**九态**结局推断 —— 取代原先「四种之外一律 success」。
 
         审查的问题 1 原文：「只有满足『目标完成 + 工具成功 + 校验通过』
@@ -2341,7 +2340,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         if _api_err:
             return "model_error"
         # ③ 步数 / 时间耗尽
-        if max_steps and steps and steps >= max_steps:
+        if step_limit_exhausted is None:
+            step_limit_exhausted = bool(max_steps and steps and steps >= max_steps)
+        if step_limit_exhausted:
             return "max_steps"
         if _duration_over_budget(self, duration_s):  # v4.309 P2-3：配置预算非硬编码
             return "timeout"

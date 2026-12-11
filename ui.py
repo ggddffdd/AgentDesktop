@@ -8919,14 +8919,19 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if _stream_meta.get("finish_reason") == "length" and not tool_calls:
             full_content += "\n\n（⚠️ 输出达到模型长度上限被截断，以上内容可能不完整）"
         # v4.102 fix12：token 用量回传，供 agent.py 做预算熔断统计。
-        # API 未返回 usage 时用字符数**保守估算**（宁可高估，防烧钱）：
+        # API 缺少任一 usage 分项时用字符数**保守估算**（宁可高估，防烧钱）：
         # 中文约 1.5 字符/token、英文约 4 字符/token，统一按 2 字符/token 估。
         try:
             _pt = int(_usage.get("prompt_tokens") or 0)
             _ct = int(_usage.get("completion_tokens") or 0)
         except (TypeError, ValueError):
             _pt = _ct = 0
-        if not (_pt or _ct):
+        try:
+            _reported_total = int(_usage.get("total_tokens") or 0)
+        except (TypeError, ValueError):
+            _reported_total = 0
+        _usage_estimated = _pt <= 0 or _ct <= 0
+        if _usage_estimated:
             _est_in = 0
             for _m in body.get("messages") or []:
                 _c = _m.get("content")
@@ -8935,12 +8940,25 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 elif isinstance(_c, list):
                     _est_in += sum(len(str(p.get("text", "")))
                                    for p in _c if isinstance(p, dict))
+                # These text fields are part of the prompt too, but are not
+                # represented by message.content (common in tool-heavy runs).
+                _est_in += len(str(_m.get("reasoning_content") or ""))
+                for _tc in _m.get("tool_calls") or []:
+                    if not isinstance(_tc, dict):
+                        continue
+                    _fn = _tc.get("function") or {}
+                    if isinstance(_fn, dict):
+                        _est_in += len(str(_fn.get("name") or ""))
+                        _est_in += len(str(_fn.get("arguments") or ""))
             _est_in += _tool_schema_chars
-            _est_out = len(full_content) + sum(
+            _est_out = len(full_content) + len(str(_reasoning or "")) + sum(
                 len(str(tc.get("function", {}).get("arguments", "")))
                 for tc in tool_calls)
-            _pt = _est_in // 2
-            _ct = max(_est_out // 2, 1)
+            if _pt <= 0:
+                _pt = _est_in // 2
+            if _ct <= 0:
+                _ct = max(_est_out // 2, 1)
+        _total_tokens = _reported_total or (_pt + _ct)
         # 只记命中/未命中/生成 token 和累计命中率，不写提示词或密钥。
         _route_extra = {}
         try:
@@ -8955,14 +8973,15 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         try:
             route_log.log_route(event="usage", model=_model, base_url=_base_url,
                                 prompt_tokens=_pt, completion_tokens=_ct,
-                                total_tokens=_pt + _ct,
+                                total_tokens=_total_tokens,
                                 reason=getattr(self, "_route_reason", ""),
                                 lock=getattr(self, "_model_lock", "") or "",
                                 **_route_extra)
         except Exception:
             pass
         _ret_usage = {"prompt_tokens": _pt, "completion_tokens": _ct,
-                      "total_tokens": _pt + _ct}
+                      "total_tokens": _total_tokens,
+                      "estimated": _usage_estimated}
         for _ck in ("prompt_cache_hit_tokens", "prompt_cache_miss_tokens"):
             if _ck in _route_extra:
                 _ret_usage[_ck] = _route_extra[_ck]
