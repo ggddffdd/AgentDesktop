@@ -165,6 +165,11 @@ _AUTH_SCHEME_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(bearer|basic)\s+[A-Za-z0-9._
 _AUTH_SCHEME_REPL = r"\1 " + _MASK
 # ③ sk- 前缀 API key（OpenAI/DeepSeek 风格，自带上下文无需键名）。
 _SK_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}")   # task-… 前面是字母，仍不误打
+# v4.336.0：紧贴英文字母的密钥（「keysk-…」「abcsk-…」）。前面是字母时只认更窄的形态：
+# sk- 后面连续 32 位以上字母数字（不含连字符 / 下划线）、且至少有一位数字 ——
+# 真实密钥（如 DeepSeek 的 sk- + 32 位十六进制）能认出，task-management-guide-… 这类
+# 带连字符的普通词认不出，不误打。
+_SK_GLUED_RE = re.compile(r"(?<=[A-Za-z0-9])sk-(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{32,}")
 # ④ JWT 三段结构（eyJ 开头自带指纹，无需上下文）。
 _JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])")
@@ -184,6 +189,7 @@ def _mask_secrets(text):
         text = _KV_RE.sub(_KV_REPL, text)
         text = _AUTH_SCHEME_RE.sub(_AUTH_SCHEME_REPL, text)
         text = _SK_RE.sub(_MASK, text)
+        text = _SK_GLUED_RE.sub(_MASK, text)   # v4.336.0
         text = _JWT_RE.sub(_MASK, text)
         text = _COOKIE_RE.sub(r"\1" + _MASK, text)
     except Exception:

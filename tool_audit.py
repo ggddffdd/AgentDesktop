@@ -150,26 +150,16 @@ _warned = _OnceWarn()
 
 # v4.335.0：旧账本补打码。v4.334 之前 redact 只按键名抹，web_fetch 网址 / 搜索词里的
 # 密钥原样进了账本。每个账本在本进程第一次写入前扫一遍：打码幂等，没有要改的行就不重写。
-SCRUB_MAX_BYTES = 20 * 1024 * 1024   # 超过就跳过（只记一句日志），不在写审计时卡住工具调用
 _SCRUBBED = set()
 
 
-def scrub_ledger(path) -> int:
-    """把账本里每条记录的 args_preview 再打一遍码。返回改了几行；绝不抛。
+def _scrub_iter(path):
+    """v4.336.0：逐行产出 (原行, 打码后的行)。流式读，不把整本账读进内存。
 
     能解析的行只改 args_preview（其它字段、字段顺序原样）；解析不了的坏行整行打码。
-    原子重写（tmp + os.replace），一行都没变就不动文件。
     """
-    try:
-        if not path or not os.path.isfile(path):
-            return 0
-        if os.path.getsize(path) > SCRUB_MAX_BYTES:
-            _warned.warn("scrub_big", "工具审计账本太大，跳过旧记录补打码：%s" % path)
-            return 0
-        with open(path, encoding="utf-8") as f:
-            lines = f.readlines()
-        out, changed = [], 0
-        for ln in lines:
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
             body = ln[:-1] if ln.endswith("\n") else ln
             new = body
             if body.strip():
@@ -186,14 +176,27 @@ def scrub_ledger(path) -> int:
                             new = json.dumps(rec, ensure_ascii=False)
                 else:
                     new = _mask_value(body)
-            if new != body:
-                changed += 1
-            out.append(new + ("\n" if ln.endswith("\n") else ""))
-        if changed:
-            tmp = path + ".scrub.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.writelines(out)
-            os.replace(tmp, path)
+            yield ln, new + ("\n" if ln.endswith("\n") else "")
+
+
+def scrub_ledger(path) -> int:
+    """把账本里每条记录的 args_preview 再打一遍码。返回改了几行；绝不抛。
+
+    v4.336.0：不再按大小跳过（v4.335 超过 20MB 就整本不管，大账本里的密钥一直留着）。
+    两遍流式：第一遍只读、数要改几行 —— 常见情况（早已扫干净）到此为止，不建临时文件、
+    不动原文件；有要改的才第二遍边读边写临时文件，再原子替换（tmp + os.replace）。
+    """
+    try:
+        if not path or not os.path.isfile(path):
+            return 0
+        changed = sum(1 for ln, new in _scrub_iter(path) if new != ln)
+        if not changed:
+            return 0
+        tmp = path + ".scrub.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            for _ln, new in _scrub_iter(path):
+                f.write(new)
+        os.replace(tmp, path)
         return changed
     except Exception:
         _warned.warn("scrub", "工具审计旧记录补打码失败（不影响新记录）")

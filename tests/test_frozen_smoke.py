@@ -146,6 +146,8 @@ want = ["intent_guard", "cancel_token", "legion_permissions", "task_graph",
         "untrusted_boundary", "agent_result_mixin", "tool_verifiers_227",
         # v4.291.0：任务容器 + 气泡格式化族（ui.py 顶层 import，漏包会白屏）
         "ui_task_container_mixin",
+        # v4.336.0：导出族从 ui.py 外移的新模块（ui.py 顶层 import，漏包则导出全崩）
+        "ui_export_mixin",
         # v4.297.0：切页决策与自动化薄投喂视图所在模块（ui.py 顶层 import）。
         # ⚠️ 加新模块必须同步加进 want，否则 info.get(mod)={} → marks 全假红。
         "ui_focus", "automation",
@@ -621,6 +623,8 @@ def main():
                   # v4.179.0：reference 模式（背景锁定）+ 并发出片
                   "_gen_parallel", "_gen_serial", "ref_mode", "并发出片"],
         # v4.291.0：任务容器真的进包、且是本版新代码（不是旧构建）
+        # v4.336.0：导出族新模块（旧包没有这个模块，三个标记在旧 exe 里必然缺失）
+        "ui_export_mixin": ["ChatExportMixin", "_session_html_body", "导出时间："],
         "ui_task_container_mixin": [
                   "split_leading_notice", "stamp_task_message",
                   "task_box_html", "task_log_row_html", "task_final",

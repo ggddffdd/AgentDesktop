@@ -24,11 +24,11 @@ CASES = [
      '                else:\n                    new = _mask_value(body)\n',
      '                else:\n                    new = body  # 扰动\n'),
     ('V3 不写回', TA,
-     '            os.replace(tmp, path)\n        return changed\n',
-     '            pass  # 扰动\n        return changed\n'),
-    ('V4 不限大小', TA,
-     '        if os.path.getsize(path) > SCRUB_MAX_BYTES:\n',
-     '        if False:  # 扰动\n'),
+     '        os.replace(tmp, path)\n        return changed\n',
+     '        pass  # 扰动\n        return changed\n'),
+    ('V4 第二遍写回原行（不打码）', TA,
+     '            for _ln, new in _scrub_iter(path):\n                f.write(new)\n',
+     '            for _ln, new in _scrub_iter(path):\n                f.write(_ln)  # 扰动\n'),
     ('V5 写入前不扫', TA,
      '                scrub_ledger(path)\n',
      '                pass  # 扰动\n'),
@@ -36,8 +36,8 @@ CASES = [
      '            if path not in _SCRUBBED:   # v4.335.0：本进程首次写这本账前，先给旧记录补打码\n',
      '            if True:  # 扰动\n'),
     ('V7 没变也重写', TA,
-     '        if changed:\n            tmp = path + ".scrub.tmp"\n',
-     '        if True:  # 扰动\n            tmp = path + ".scrub.tmp"\n'),
+     '        if not changed:\n            return 0\n        tmp = path + ".scrub.tmp"\n',
+     '        tmp = path + ".scrub.tmp"  # 扰动\n'),
 ]
 
 

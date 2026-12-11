@@ -14,7 +14,7 @@ import _perturb_guard as G  # noqa: E402
 
 PY = sys.executable
 TC = os.path.join(ROOT, "ui_task_container_mixin.py")
-UI = os.path.join(ROOT, "ui.py")
+UI = os.path.join(ROOT, "ui_export_mixin.py")  # v4.336.0：导出族已从 ui.py 外移
 JUDGE = os.path.join(ROOT, "tests", "test_export_roles_333.py")
 
 CASES = [

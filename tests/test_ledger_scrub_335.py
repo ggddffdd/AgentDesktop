@@ -82,8 +82,9 @@ def part_scrub():
         check("L1 幂等：再扫返回 0、不重写", n2 == 0 and rp.call_count == 0, (n2, rp.call_count))
         check("L1 文件不存在返回 0", T.scrub_ledger(os.path.join(d, "nope.jsonl")) == 0)
         _seed(p)
-        with mock.patch.object(T, "SCRUB_MAX_BYTES", 10):
-            check("L1 太大跳过", T.scrub_ledger(p) == 0 and FAKE_KEY in open(p, encoding="utf-8").read())
+        # v4.336.0：不再按大小跳过（原「太大跳过」断言随之改成「再脏一次也能扫干净」）
+        check("L1 再脏一次也能再扫干净", T.scrub_ledger(p) == 2
+              and FAKE_KEY not in open(p, encoding="utf-8").read())
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

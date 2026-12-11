@@ -236,10 +236,18 @@ def main():
     print("=== [E] audit_warn 渲染分支（四处） ===")
     with open(os.path.join(root, "ui.py"), encoding="utf-8") as fh:
         _usrc = fh.read()
+    # v4.336.0：导出族（含三处 elif 渲染）整块外移到 ui_export_mixin.py，
+    # 判据作用域随之扩到两文件合并文本；断言口径不变。
+    try:
+        with open(os.path.join(root, "ui_export_mixin.py"), encoding="utf-8") as fh:
+            _esrc = fh.read()
+    except OSError:
+        _esrc = ""
+    _all_src = _usrc + _esrc
     check("E1 主重放 _fmt_single_message 分支",
-          'm.get("role") == "audit_warn"' in _usrc)
+          'm.get("role") == "audit_warn"' in _all_src)
     check("E2 导出 HTML/MD/DOCX 三处 elif 分支",
-          _usrc.count('elif m.get("role") == "audit_warn"') >= 3)
+          _all_src.count('elif m.get("role") == "audit_warn"') >= 3)
     check("E3 _on_agent_done 接线回验器", "self._audit_reply_citations()" in _usrc)
 
     print("=== [G] 批④ 附件必读 + 行为回验 ===")

@@ -28,6 +28,8 @@ _perturb_clean_recycle_bin_217.py
 _perturb_continuation_sticky_255.py
 _perturb_critical_proc_deny.py
 _perturb_data_egress_256.py
+_perturb_deliverable_open_336.py
+_perturb_deliverable_restore_336.py
 _perturb_director_desk_270.py
 _perturb_director_stop_clips_270.py
 _perturb_egress_query_334.py
@@ -39,6 +41,7 @@ _perturb_export_redact_334.py
 _perturb_export_roles_333.py
 _perturb_fail_log_tts_257.py
 _perturb_focus_chrome_264.py
+_perturb_frozen_want_336.py
 _perturb_hang_fix_317.py
 _perturb_hang_watchdog_316.py
 _perturb_hard_confirm_bypass_221.py
@@ -50,6 +53,7 @@ _perturb_intent_dag_c_241.py
 _perturb_intent_low_conf_260.py
 _perturb_intent_strong_254.py
 _perturb_ledger_scrub_335.py
+_perturb_ledger_stream_336.py
 _perturb_legion_chat_ui.py
 _perturb_legion_data_fetch_249.py
 _perturb_legion_orch_audit_251.py
@@ -110,6 +114,7 @@ _perturb_runtime_dir_hygiene_236.py
 _perturb_screenshot_delegate_260.py
 _perturb_screenshot_fence_218.py
 _perturb_secret_boundary_335.py
+_perturb_secret_glued_336.py
 _perturb_security_307.py
 _perturb_security_align_264.py
 _perturb_sensitive_mask_220.py
@@ -146,6 +151,7 @@ _perturb_tts_edge_283.py
 _perturb_twin_bg_img_264.py
 _perturb_twin_bg_lock_262.py
 _perturb_ui_a11y.py
+_perturb_ui_export_split_336.py
 _perturb_ui_hex_guard_fallback.py
 _perturb_ui_layout_300.py
 _perturb_unified_intent_225.py

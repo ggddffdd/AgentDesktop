@@ -268,6 +268,24 @@ class FocusChromeMixin:
         except Exception:
             return False
 
+    def _deliverable_restore_btn(self, rel, qss=""):
+        """v4.336.0：右侧交付物卡片的「恢复上一版」按钮；没有备份返回 None（不显示）。"""
+        try:
+            if not self._artifact_restorable(rel):
+                return None
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QPushButton
+            btn = QPushButton("恢复上一版")
+            btn.setFixedHeight(32)
+            btn.setCursor(Qt.PointingHandCursor)
+            if qss:
+                btn.setStyleSheet(qss)
+            btn.setToolTip("用写入前的自动备份把这个文件恢复回去（会先显示差异再确认）")
+            btn.clicked.connect(lambda _checked=False, r=rel: self._restore_artifact(r))
+            return btn
+        except Exception:
+            return None
+
     def _restore_artifact(self, rel):
         if getattr(self, "_busy", False):
             toast("任务还在进行，等它结束再恢复", kind="warn")

@@ -35,6 +35,8 @@ test_count_audit_194.py
 test_critical_proc_deny.py
 test_data_egress_256.py
 test_dataloss_fix_186.py
+test_deliverable_open_336.py
+test_deliverable_restore_336.py
 test_director_cancel_retry.py
 test_director_desk_270.py
 test_director_manifest.py
@@ -59,6 +61,7 @@ test_export_roles_333.py
 test_fail_log_tts_257.py
 test_focus_chrome_264.py
 test_frozen_smoke.py
+test_frozen_want_336.py
 test_guardrail_conflicts.py
 test_hang_fix_317.py
 test_hang_watchdog_316.py
@@ -77,6 +80,7 @@ test_intent_scope.py
 test_intent_strong_254.py
 test_judge_single_source.py
 test_ledger_scrub_335.py
+test_ledger_stream_336.py
 test_legion_advisor_status.py
 test_legion_audit.py
 test_legion_chat_ui.py
@@ -171,6 +175,7 @@ test_runtime_dir_hygiene_236.py
 test_screenshot_delegate_260.py
 test_screenshot_path_fence_218.py
 test_secret_boundary_335.py
+test_secret_glued_336.py
 test_security_align_264.py
 test_security_correctness_291.py
 test_security_guard_307.py
@@ -227,6 +232,7 @@ test_tts_edge_version_283.py
 test_twin_bg_image_264.py
 test_twin_seg_resilience.py
 test_ui_a11y_2102.py
+test_ui_export_split_336.py
 test_ui_focus_auto_297.py
 test_ui_hex_guard_fallback.py
 test_ui_layout_300.py

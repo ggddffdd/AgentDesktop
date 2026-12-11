@@ -48,6 +48,8 @@ hiddenimports = ['jieba', 'toast', 'empty_state', 'PySide6', 'PySide6.QtPrintSup
                'ui_focus', 'ui_focus_host',
                # v4.291.0 任务容器 + 气泡格式化族（ui.py 顶层 import，仍显式登记）
                'ui_task_container_mixin',
+               # v4.336.0 导出族从 ui.py 外移（ui.py 顶层 import，仍显式登记）
+               'ui_export_mixin',
                # v4.267.0 路由纯判定从 ChatWindow 外移。ui.py 顶层 import，
                # 仍显式登记，避免打包后 ModuleNotFoundError。
                'ui_routing',
