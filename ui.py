@@ -122,7 +122,7 @@ from ui_msg import (  # noqa: F401
     _strip_attachment_refs, _extract_file_image_parts, _sanitize_msg_for_api,
     _repair_tool_pairs, _tool_ids_present, _api_error_text, _attach_api_body,
     _is_thinking_channel, _ensure_reasoning_content, _fit_history_to_budget,
-    _build_api_history, VISION_MODEL_KW,
+    _build_api_history, fit_agent_runtime_messages, VISION_MODEL_KW,
 )
 from ui_msg import (  # noqa: F401
     is_transient_net_error, humanize_net_error,
@@ -8635,6 +8635,22 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # 少数通道不认识该参数会返回 400，下方 _stream_once 会自动去掉参数重试一次，
         # 因此新增参数永远不会让原本能跑通的调用失败。
         body["stream_options"] = {"include_usage": True}
+        # 长任务每轮都会重新发送完整对话；启动时的历史上限无法
+        # 限制运行中新增长的 tool 结果。请求发送前统一裁剪增量上下文，保留
+        # system 指令、内部计划/恢复提示和最近两条用户消息，并修复 tool 配对。
+        try:
+            _runtime_msgs, _runtime_stats = fit_agent_runtime_messages(
+                body.get("messages") or [],
+                max_messages=(self.cfg or {}).get("agent_runtime_max_messages", 60),
+                char_budget=(self.cfg or {}).get("agent_runtime_history_chars", 60000),
+                msg_budget=(self.cfg or {}).get("msg_budget"),
+            )
+            body["messages"] = _runtime_msgs
+        except Exception as _runtime_err:
+            # 预算器异常不阻断用户任务；保留原请求并在日志中暴露退化。
+            log.warning("Agent 运行期上下文预算失败，按原历史发送: %s", _runtime_err)
+            _runtime_stats = {"dropped_messages": 0, "kept_chars": 0,
+                              "kept_messages": len(body.get("messages") or [])}
         # v4.186.0（P1-5 修）：发送前最终剥离 `_internal`。上方 9973 的剥离发生在
         # guard/force 注入**之前**，后注入的内部消息（10060/10091 两处）带着
         # `_internal` 键直接进 body["messages"] 发给 API——严格校验未知字段的
@@ -8651,6 +8667,33 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # 设它，通道会 400「tool_choice is only allowed when tools are specified」。
         ui_focus.guard_tool_choice(body)
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        _request_messages = body.get("messages") or []
+        _system_chars = 0
+        for _m in _request_messages:
+            if isinstance(_m, dict) and _m.get("role") == "system":
+                try:
+                    _system_chars += len(json.dumps(_m, ensure_ascii=False))
+                except Exception:
+                    pass
+        _request_tools = body.get("tools") or []
+        try:
+            _tool_schema_chars = len(json.dumps(_request_tools, ensure_ascii=False))
+        except Exception:
+            _tool_schema_chars = 0
+        _request_metrics = {
+            "request_messages": len(_request_messages),
+            "history_chars": sum(
+                len(json.dumps(_m, ensure_ascii=False)) for _m in _request_messages
+                if isinstance(_m, dict) and _m.get("role") != "system"),
+            "history_messages": sum(
+                1 for _m in _request_messages
+                if isinstance(_m, dict) and _m.get("role") != "system"),
+            "history_dropped_messages": int(_runtime_stats.get("dropped_messages", 0)),
+            "system_chars": _system_chars,
+            "tool_schema_count": len(_request_tools),
+            "tool_schema_chars": _tool_schema_chars,
+            "payload_bytes": len(payload),
+        }
 
         full_content = ""
         tool_acc = {}  # index -> {"id", "function": {"name", "arguments"}}
@@ -8885,13 +8928,14 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             _pt = _ct = 0
         if not (_pt or _ct):
             _est_in = 0
-            for _m in messages:
+            for _m in body.get("messages") or []:
                 _c = _m.get("content")
                 if isinstance(_c, str):
                     _est_in += len(_c)
                 elif isinstance(_c, list):
                     _est_in += sum(len(str(p.get("text", "")))
                                    for p in _c if isinstance(p, dict))
+            _est_in += _tool_schema_chars
             _est_out = len(full_content) + sum(
                 len(str(tc.get("function", {}).get("arguments", "")))
                 for tc in tool_calls)
@@ -8930,6 +8974,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             # 非思考通道拿到空串无副作用。
             "reasoning_content": _reasoning,
             "usage": _ret_usage,
+            "request_metrics": _request_metrics,
             "model": _model,
             "channel": "deepseek" if "deepseek" in (_base_url or "").lower() else "other",
         }

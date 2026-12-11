@@ -26,10 +26,11 @@ task_state.should_nudge）；`should_summarize` 要求「有硬要求 + 有事�
 所有方法 fail-open：异常 → 返回「不介入」，主循环照旧。
 """
 import logging
+import hashlib
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.336.0"
+VERSION = "v4.337.0"
 
 
 class AgentLoopMixin(object):
@@ -38,6 +39,18 @@ class AgentLoopMixin(object):
     被 mixin 的类需能拿到：`_tstate`（v4.225 账本）、`messages`、
     `_emit_status`、`_force_next`。
     """
+
+    @staticmethod
+    def _step_response_signature(content, tool_calls):
+        """为复读护栏生成完整响应指纹，避免截断长参数导致误判。"""
+        fingerprints = []
+        for tc in tool_calls or ():
+            fn = tc.get("function", {}) if isinstance(tc, dict) else {}
+            name = str(fn.get("name", "") or "") if isinstance(fn, dict) else ""
+            args = fn.get("arguments", "") if isinstance(fn, dict) else ""
+            digest = hashlib.sha256(str(args).encode("utf-8", "replace")).hexdigest()
+            fingerprints.append((name, digest))
+        return (str(content or ""), tuple(fingerprints))
 
     # --------------------------------------------------------
     # 1) 循环启动：建 LoopState + 判定要不要注入计划
@@ -263,10 +276,7 @@ class AgentLoopMixin(object):
                 return True
             import agent_text as _at
             content = resp.get("content") or ""
-            _sig = (content, tuple(
-                (tc.get("function", {}).get("name", ""),
-                 str(tc.get("function", {}).get("arguments", ""))[:200])
-                for tc in (resp.get("tool_calls") or [])))
+            _sig = self._step_response_signature(content, resp.get("tool_calls") or [])
             if _sig == getattr(self, "_last_step_sig", None):
                 self._repeat_steps = getattr(self, "_repeat_steps", 0) + 1
             else:

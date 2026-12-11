@@ -261,6 +261,16 @@ class AgentExecMixin(object):
         成败取 `_tool_outcome` 的结论（ToolResult.ok 优先），不看文案前缀。
         """
         try:
+            _tracer = getattr(self, "_active_tracer", None)
+            if _tracer is not None:
+                _tracer.trace(
+                    idx, "tool_result", tool_name=str(name or ""),
+                    success=bool(ok), duration_ms=int(duration_ms or 0),
+                    result_chars=len(str(result_str or "")),
+                )
+        except Exception:
+            pass
+        try:
             _open = getattr(self, "_tool_open_cards", None)
             if _open is not None:
                 _open.pop(idx, None)

@@ -77,7 +77,7 @@ def is_under_app_dir(path):
 PRODUCTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
 
 # ---------- 版本 ----------
-APP_VERSION = "v4.336.0"
+APP_VERSION = "v4.337.0"
 APP_BUILD_DATE = "2026-12-11"
 
 # ---------- DeepSeek 错峰窗口（唯一配置处）----------
@@ -1064,6 +1064,10 @@ DEFAULT_CONFIG = {
     #   单位用字符而不是 token：引 tokenizer 要加依赖和打包体积，不划算（见
     #   ui._fit_history_to_budget 的说明）。
     "history_char_budget": 80000,
+    # Agent 运行期间每次模型请求的增量上下文预算（不含固定 system 提示）。
+    # 初次进任务的历史预算仍由上面的 history_char_budget 控制。
+    "agent_runtime_max_messages": 60,
+    "agent_runtime_history_chars": 60000,
     # v4.224：单条消息硬上限（P2 单条消息预算）。整条丢弃那道闸（`history_char_budget`）
     #   刻意保住最后一条，于是「一条巨消息」能绕过全部预算。这一层补**单条内部**上限：
     #   最后一条照样削内容，只是不整条丢。各维度 0 = 该维度关闭；空 dict = 全部关闭。

@@ -27,10 +27,11 @@ from datetime import datetime
 class StepTracer:
     """Agent 步级追踪器：每步写一条 JSONL 记录，线程安全。"""
 
-    def __init__(self, session_id=None, enabled=True):
+    def __init__(self, session_id=None, enabled=True, run_id=None):
         base = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "traces")
         os.makedirs(base, exist_ok=True)
         self.session_id = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.run_id = str(run_id or "")
         self.path = os.path.join(base, f"{self.session_id}.jsonl")
         self._started_at = None
         self._lock = threading.Lock()
@@ -43,6 +44,7 @@ class StepTracer:
         self._write({
             "type": "session_start",
             "session_id": self.session_id,
+            "run_id": self.run_id,
         })
 
     def trace(self, step, phase, **kwargs):
@@ -60,16 +62,21 @@ class StepTracer:
             "step": step,
             "phase": phase,
         }
+        if self.run_id:
+            entry["run_id"] = self.run_id
         entry.update(kwargs)
         self._write(entry)
 
-    def done(self, total_steps=0, total_duration_s=0):
-        self._write({
+    def done(self, total_steps=0, total_duration_s=0, **extra):
+        entry = {
             "type": "session_end",
             "session_id": self.session_id,
+            "run_id": self.run_id,
             "total_steps": total_steps,
             "duration_s": round(total_duration_s, 1),
-        })
+        }
+        entry.update(extra)
+        self._write(entry)
 
     @property
     def trace_path(self):

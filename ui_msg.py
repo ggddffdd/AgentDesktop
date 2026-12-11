@@ -986,3 +986,86 @@ def _build_api_history(messages, vision_ok=False, max_history=None,
             except Exception:
                 pass
     return cleaned
+
+
+def fit_agent_runtime_messages(messages, max_messages=60, char_budget=60000,
+                               msg_budget=None):
+    """Bound the live Agent transcript before every model request.
+
+    Unlike ``_build_api_history``, this keeps system and ``_internal`` messages:
+    they carry the active task's policy, plan, and recovery instructions. Old
+    ordinary chat/tool records are trimmed first, while the latest two user
+    messages are protected. Tool-call/result pairs are repaired after trimming.
+
+    Returns ``(messages, stats)`` and never mutates the worker's source list.
+    """
+    source = [dict(m) for m in (messages or []) if isinstance(m, dict)]
+    caps = MSG_BUDGET_DEFAULTS if msg_budget is None else msg_budget
+    capped = []
+    cap_count = 0
+    for message in source:
+        if not isinstance(message, dict) or message.get("role") == "system":
+            capped.append(message)
+            continue
+        new_message, changed = _cap_message_to_budget(message, caps)
+        capped.append(new_message)
+        cap_count += int(bool(changed))
+
+    def _countable(m):
+        return (isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")
+                and not m.get("_internal"))
+
+    def _chars(items):
+        total = 0
+        for item in items:
+            if _countable(item):
+                try:
+                    total += len(json.dumps(item, ensure_ascii=False))
+                except Exception:
+                    total += len(str(item))
+        return total
+
+    try:
+        msg_limit = max(1, int(max_messages or 60))
+    except (TypeError, ValueError):
+        msg_limit = 60
+    try:
+        char_limit = max(0, int(char_budget or 0))
+    except (TypeError, ValueError):
+        char_limit = 60000
+    original_count = sum(1 for m in capped if _countable(m))
+    original_chars = _chars(capped)
+    kept = list(capped)
+    dropped = 0
+    while ((sum(1 for m in kept if _countable(m)) > msg_limit)
+           or (char_limit and _chars(kept) > char_limit)):
+        user_indices = [i for i, m in enumerate(kept)
+                        if isinstance(m, dict) and m.get("role") == "user"
+                        and not m.get("_internal")]
+        protected = {i for i, m in enumerate(kept)
+                     if isinstance(m, dict)
+                     and (m.get("role") == "system" or m.get("_internal"))}
+        protected.update(user_indices[-2:])
+        # Remove the oldest non-protected conversation record; pair repair below
+        # removes its dependent call/result records together where necessary.
+        remove_at = next((i for i, m in enumerate(kept)
+                          if i not in protected and _countable(m)), None)
+        if remove_at is None:
+            break
+        kept.pop(remove_at)
+        dropped += 1
+        kept = _repair_tool_pairs(kept)
+
+    kept = _repair_tool_pairs(kept)
+    kept_count = sum(1 for m in kept if _countable(m))
+    kept_chars = _chars(kept)
+    return kept, {
+        "input_messages": original_count,
+        "kept_messages": kept_count,
+        "dropped_messages": max(dropped, original_count - kept_count),
+        "input_chars": original_chars,
+        "kept_chars": kept_chars,
+        "capped_messages": cap_count,
+        "budget_chars": char_limit,
+        "budget_messages": msg_limit,
+    }

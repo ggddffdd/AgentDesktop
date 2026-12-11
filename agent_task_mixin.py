@@ -37,7 +37,7 @@ import tool_contract  # v4.258.0（P1-6）：成败判定归一到单一真源�
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.336.0"
+VERSION = "v4.337.0"
 
 
 class AgentTaskMixin(object):
@@ -410,6 +410,20 @@ class AgentTaskMixin(object):
         return (m.get("role"), str(m.get("content") or ""),
                 str(m.get("tool_call_id", "")), _tc_sig)
 
+
+    def _trace_run_done(self, tracer, steps, duration_s, tool_calls):
+        """Close the run trace with outcome and cumulative cost, if available."""
+        try:
+            tracer.done(
+                total_steps=int(steps or 0), total_duration_s=float(duration_s or 0),
+                total_tokens=int(getattr(self, "_used_tokens", 0) or 0),
+                tool_calls=int(tool_calls or 0),
+                outcome=self._infer_outcome(
+                    steps=int(steps or 0), duration_s=float(duration_s or 0),
+                    max_steps=int(getattr(self, "_max_steps", 0) or 0)),
+            )
+        except Exception:
+            pass
 
     def _sync_to_session(self, mw):
         """把 agent 本轮产生的 assistant(tool_calls) + tool 结果回写到 session.messages，

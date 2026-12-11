@@ -875,7 +875,9 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         _tracer = StepTracer(
             None if self._isolated else getattr(self, "_bound_sid", None),
             enabled=not self._isolated,
+            run_id=self.task_id,
         )
+        self._active_tracer = _tracer
         _tracer.start()
         _tracer.trace(0, "thinking", summary="Agent 启动", user_goal=self._goal_hint()[:200])
         _total_tools = 0
@@ -1209,10 +1211,7 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
             # 完全相同工具），说明弱模型在工具循环里原地复读、没有推进（用户实证：
             # 同一句话和最终结论反复出现两遍，还「聊完莫名其妙继续调工具」）。
             # 连续 2 次相同 → 判定打转，强制收敛：注入收敛指令并停止本轮。
-            _sig = (content, tuple(
-                (tc.get("function", {}).get("name", ""),
-                 str(tc.get("function", {}).get("arguments", ""))[:200])
-                for tc in (resp.get("tool_calls") or [])))
+            _sig = self._step_response_signature(content, resp.get("tool_calls") or [])
             if _sig == getattr(self, "_last_step_sig", None):
                 self._repeat_steps = getattr(self, "_repeat_steps", 0) + 1
             else:
@@ -1256,7 +1255,11 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
             _tracer.trace(step, "thinking",
                           model_summary=content[:200],
                           has_tool_calls=bool(resp.get("tool_calls")),
-                          tool_count=len(resp.get("tool_calls") or []))
+                          tool_count=len(resp.get("tool_calls") or []),
+                          model=str(resp.get("model") or ""),
+                          channel=str(resp.get("channel") or ""),
+                          usage=resp.get("usage") or {},
+                          request_metrics=resp.get("request_metrics") or {})
             if resp.get("tool_calls"):
                 asst["tool_calls"] = resp["tool_calls"]
             self.messages.append(asst)
@@ -1651,10 +1654,8 @@ class AgentWorker(AgentTaskMixin, AgentLoopMixin, AgentResultMixin,
         finally:
             self._stop_heartbeat()  # v4.58：心跳线程随 agent 结束关闭
             _duration = round(time.time() - _t0, 1)
-            try:
-                _tracer.done(total_steps=step, total_duration_s=_duration)
-            except Exception:
-                pass
+            self._trace_run_done(_tracer, step if "step" in locals() else 0,
+                                 _duration, _total_tools)
             self.done.emit()
 
     def _run_serial(self, tool_calls, mw, APP_DIR):
