@@ -18,6 +18,11 @@ from theme_tokens import THEME  # v4.216.0：THEME 唯一真源
 from config import (APP_DIR)
 
 class ChatAuditMixin:
+    def _audit_target_session(self):
+        """Use the finishing Agent's bound session while its audits are running."""
+        session = getattr(self, "_audit_session_override", None)
+        return session if session is not None else self.store.active()
+
     # ---- v4.189 批③：回复自动回验器（机器执法，防编造引用） ----
     # 引用语境词：与版本断言同现才触发验证（防「Python 3.12」类一般知识误报）
     # v4.193 冲突修复：原词表只认「文件里/记录里」，实测漏报「整份读完 X，
@@ -57,7 +62,7 @@ class ChatAuditMixin:
         - 任何异常整体吞掉（校验器绝不阻断 agent 完成流程）。
         """
         try:
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             # 1) 本轮成功 read_file 过的文件（扫到本会话最后一条真实 user 为止）
             files = []
             for m in reversed(msgs):
@@ -112,7 +117,7 @@ class ChatAuditMixin:
             warn = (f"⚠️ 自动核验失败：回复中引用的 {'、'.join(missed[:8])} "
                     f"在本轮实际读取的文件（{flist}）中未找到，疑似编造。"
                     "采信前请要求给出【路径+行号+原文摘录】三件套。")
-            self.store.active().messages.append(self._audit_warn_record(warn))
+            self._audit_target_session().messages.append(self._audit_warn_record(warn))
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
     # ---------- v4.334.0 P1-14 收尾：自动记忆在核验之后才提交 ----------
@@ -120,7 +125,7 @@ class ChatAuditMixin:
 
     def _round_critical_warns(self):
         """当前会话里，最后一条用户消息之后的 critical 核验警示条数。"""
-        msgs = self.store.active().messages
+        msgs = self._audit_target_session().messages
         n = 0
         for m in reversed(msgs or []):
             if not isinstance(m, dict):
@@ -255,7 +260,7 @@ class ChatAuditMixin:
         - 任何异常整体吞掉，绝不阻断收尾。
         """
         try:
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             # 1) 找最后一条真实 user，提取附件 basename 集合
             att = set()
             last_user_idx = -1
@@ -312,7 +317,7 @@ class ChatAuditMixin:
                     f"{'、'.join(sorted(mentioned)[:3])}，但本轮工具记录中没有"
                     "对应的 read_file/run_python 调用——疑似未读编造，"
                     "请要求它先真读再答。")
-            self.store.active().messages.append(self._audit_warn_record(warn))
+            self._audit_target_session().messages.append(self._audit_warn_record(warn))
             # 同上：只落 store，UI 交给 _flush_render 统一渲染（防重复卡）
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
@@ -386,7 +391,7 @@ class ChatAuditMixin:
         （避免因压缩/对齐误差误伤）。
         """
         try:
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             last_user_idx = -1
             for i in range(len(msgs) - 1, -1, -1):
                 m = msgs[i]
@@ -471,7 +476,7 @@ class ChatAuditMixin:
             warn = (f"⚠️ 读取核验失败：回复声称整份读完，但本轮实际"
                     f"：{'；'.join(_d)}——疑似**漏读整段却下结论**（不是只差百分之几，"
                     "是中间有洞）。请要求它用 read_file offset=缺口起点 补读后重新回答。")
-            self.store.active().messages.append(self._audit_warn_record(warn))
+            self._audit_target_session().messages.append(self._audit_warn_record(warn))
             # 同上：只落 store，UI 交给 _flush_render 统一渲染（防重复卡）
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
@@ -574,7 +579,7 @@ class ChatAuditMixin:
           - 任何异常整体吞掉，绝不阻断 agent 完成流程。
         """
         try:
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             last_user_idx = -1
             for i in range(len(msgs) - 1, -1, -1):
                 m = msgs[i]
@@ -681,7 +686,7 @@ class ChatAuditMixin:
             warn = (f"⚠️ 计数核验失败：{_d}——**读全了不等于数得对**。"
                     "这类数字没有原文出处可对照，采信前请要求它逐个数一遍"
                     "（或用脚本对文件做确定性计数）。")
-            self.store.active().messages.append(self._audit_warn_record(warn))
+            self._audit_target_session().messages.append(self._audit_warn_record(warn))
             # 同上：只落 store，UI 交给 _flush_render 统一渲染（防重复卡）
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
@@ -835,7 +840,7 @@ class ChatAuditMixin:
                 import evidence as _ev_mod
             except Exception:
                 return
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             last_user_idx = -1
             for i in range(len(msgs) - 1, -1, -1):
                 m = msgs[i]
@@ -907,7 +912,7 @@ class ChatAuditMixin:
                     % (n_claim, len(bad)) + "\n".join(lines)
                     + ("\n（判据不是「有没有 URL」，而是「被引证据原文里有没有这个事实」）"
                        if any(b[0] == "unsupported" for b in bad) else ""))
-            self.store.active().messages.append(self._audit_warn_record(warn))
+            self._audit_target_session().messages.append(self._audit_warn_record(warn))
             # 只落 store，UI 交给 _flush_render 统一渲染（防重复卡）
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程
@@ -940,7 +945,7 @@ class ChatAuditMixin:
                 import uncertainty as _unc
             except Exception:
                 return
-            msgs = self.store.active().messages
+            msgs = self._audit_target_session().messages
             last_user_idx, query = -1, ""
             for i in range(len(msgs) - 1, -1, -1):
                 m = msgs[i]
@@ -997,7 +1002,7 @@ class ChatAuditMixin:
                     % (vd["level"], vd["reason"], "\n".join(lines),
                        _unc.system_hint(vd["level"])))
             # 批⑬「说得太满」属语气问题，不改事实结论 → 只进执行记录，不抢回答层级
-            self.store.active().messages.append(
+            self._audit_target_session().messages.append(
                 self._audit_warn_record(warn, "info"))
         except Exception:
             pass  # 校验器绝不阻断 agent 完成流程

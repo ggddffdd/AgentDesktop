@@ -188,11 +188,11 @@ def task_box_html(tid, head, rows):
     """聊天流里的任务卡。<details> 不带 open = 默认只露一行简短进度。"""
     state = head.get("state") or "已完成"
     icon = ("…" if state == "进行中"
-            else "!" if state in ("失败", "已暂停") else "✓")
+            else "!" if state in ("失败", "已暂停", "需复核") else "✓")
     phase = head.get("phase") or ""
     summary_phase = esc((phase + " · ") if phase else "")
     # 成功任务默认只露一行；失败/暂停直接展开，失败原因不该被藏在折叠里
-    open_attr = " open" if state in ("失败", "已暂停") else ""
+    open_attr = " open" if state in ("失败", "已暂停", "需复核") else ""
     return (
         f'<details class="task-box" id="taskbox_{esc(tid)}" '
         f'data-task-state="{esc(state)}"{open_attr}>'
@@ -577,14 +577,14 @@ class TaskContainerMixin:
         """把卡头状态推给页面：容器不存在时先创建，运行中持续更新阶段。"""
         return sync_task_head(self)
 
-    def _end_task_round(self, session=None, ok=True, reason=""):
+    def _end_task_round(self, session=None, ok=True, reason="", state=None):
         """任务收口：挑出最终答复、更新卡头状态、触发一次全量重建。"""
         tid = getattr(self, "_active_task_id", "")
         if not tid:
             return
         meta = getattr(self, "_task_meta", None) or {}
-        state = ("已完成" if ok else "已暂停" if "暂停" in (reason or "")
-                 else "失败")
+        state = state or ("已完成" if ok else "已暂停" if "暂停" in (reason or "")
+                          else "失败")
         if tid in meta:
             meta[tid]["state"] = state
             meta[tid]["phase"] = brief_label(reason, 48) if reason else state

@@ -193,6 +193,7 @@ html, body {{ margin:0; padding:0; background: {t.get("bg", "#F7F8FC")};
 .task-box[data-task-state="已完成"] .task-state {{ color: {t.get("tool_done", "#34A853")}; }}
 .task-box[data-task-state="失败"] .task-state,
 .task-box[data-task-state="已暂停"] .task-state {{ color: {t.get("danger", "#D93025")}; }}
+.task-box[data-task-state="需复核"] .task-state {{ color: {t.get("warn", "#F9AB00")}; }}
 .task-title {{ font-weight: 600; color: {t.get("text", "#202124")};
   max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .task-phase {{ flex: 1; color: {t.get("faint", "#6B7280")}; font-size: 12px;
@@ -288,7 +289,7 @@ function applyHead(box, head) {{
   if (!head) return;
   var st = head.state || '已完成';
   box.setAttribute('data-task-state', st);
-  if (st === '失败' || st === '已暂停') box.open = true;
+  if (st === '失败' || st === '已暂停' || st === '需复核') box.open = true;
   var icon = st === '进行中' ? '…' : (st === '已完成' ? '✓' : '!');
   var s = box.querySelector('.task-state'); if (s) s.textContent = icon;
   var t = box.querySelector('.task-title'); if (t) t.textContent = head.label || '执行任务';

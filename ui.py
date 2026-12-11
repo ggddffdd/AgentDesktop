@@ -7994,26 +7994,44 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # 收口状态分三类：可续中断、护栏终止/目标未达成、正常完成。
         # 分类逻辑在 ui_focus.agent_finish_status（外移守 ui.py < 9900 行）。
         _pause_detail, _terminal_issue = ui_focus.agent_finish_status(w, stopped)
+        # v4.125 M-01：用户暂停 **或** 可续的自动停止（超时/熔断/步数耗尽）都给
+        # 「继续」入口——检查点已 mark_paused 保留，没理由藏按钮。
+        resumable = stopped or getattr(w, "_resumable_stop", False)
+        # v4.189~196 回复自动回验链：绑本轮会话逐层 grep（细节见 ui_audit_mixin）。
+        _audit_session_prev = getattr(self, "_audit_session_override", None)
+        self._audit_session_override = self._agent_write_session(worker)
+        _audit_warn_count = 0
+        try:
+            self._audit_reply_citations()       # ③ 引用回验
+            self._audit_attachment_reads()      # ④ 附件必读回验
+            self._audit_partial_reads()         # ⑤ 部分读取回验
+            self._audit_count_claims()          # ⑧ 可数事实计数回验
+            self._audit_claim_evidence()        # ⑩ 断言-证据绑定回验
+            self._audit_tone_evidence()         # ⑬ 语气-证据等级匹配
+            _audit_warn_count = self._round_critical_warns()
+            self._commit_staged_memory(w)       # v4.334.0 核验全跑完才提交记忆
+        finally:
+            self._audit_session_override = _audit_session_prev
+        _review_notice = (f"自动核验发现 {_audit_warn_count} 条关键警示，请复核"
+                          if _audit_warn_count and not resumable and not _terminal_issue
+                          else "")
         try:
             _tid = getattr(self, "_task_agent", "")
             if _tid:
-                _resumable = bool(stopped or getattr(w, "_resumable_stop", False))
-                if _resumable:
+                if resumable:
                     task_status.fail(
                         _tid, f"已暂停：{_pause_detail}（可点「继续上次任务」接着干）",
-                                     retryable=True)
+                        retryable=True)
                 elif _terminal_issue:
                     task_status.fail(_tid, _terminal_issue, retryable=False)
+                elif _review_notice:
+                    task_status.done(_tid, _review_notice)
                 else:
                     task_status.done(_tid)
                 self._task_agent = ""
         except Exception:
             pass
-        # v4.125 M-01：用户暂停 **或** 可续的自动停止（超时/熔断/步数耗尽）都给
-        # 「继续」入口——检查点已 mark_paused 保留，没理由藏按钮。
-        resumable = stopped or getattr(w, "_resumable_stop", False)
         if resumable:
-            # v4.101：用户暂停 → 检查点已标记 paused，显示「继续上次任务」入口
             tid = getattr(w, "task_id", None)
             if tid and task_resume.load_checkpoint(self.cfg, tid):
                 self._agent_resume_task_id = tid
@@ -8024,33 +8042,18 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 self.status_label.setText(f"⏸ 任务已暂停：{_pause_detail}")
         elif _terminal_issue:
             self.status_label.setText(_terminal_issue)
+        elif _review_notice:
+            self.status_label.setText(_review_notice)
         else:
             self.status_label.setText("Agent 完成")
-        # v4.189 批③：回复自动回验——版本断言逐个 grep 本轮真实读过的文件，
-        # 零命中的疑似编造，当场在会话里标 ⚠️（方法内部 try/except 包死，
-        # 校验器绝不阻断 agent 完成流程）。
-        self._audit_reply_citations()
-        # v4.189 批④：附件行为回验——声称已读但本轮没调 read_file → 标红。
-        self._audit_attachment_reads()
-        # v4.190 批⑤：部分读取回验——调了 read_file 但只读了一部分，却声称
-        # 「整份读完」→ 标红（批④只查读没读，查不出读没读全）。
-        self._audit_partial_reads()
-        # v4.194 批⑧：可数事实计数回验——读全了但「共 N 节」数错 → 标红。
-        # （实锤：读全 95137 字符的文件，正文事实全对，却把 477 节说成 80 节）
-        self._audit_count_claims()
-        # v4.195 批⑩：断言-证据绑定回验——判据从「附近有没有 URL」换成
-        # 「这条被引用的证据原文，支不支持这句断言」（批⑨ 登记了原文才做得到）。
-        self._audit_claim_evidence()
-        # v4.196 批⑬：语气—证据等级匹配——管「没编造但说得太满」那一半。
-        self._audit_tone_evidence()
-        self._commit_staged_memory(w)   # v4.334.0 P1-14：核验全跑完才提交自动记忆
         self._clear_tool_progress()
         # v4.291.0：任务收口 —— 挑出最终答复、卡头落终态、重摆一次 DOM，
         # 让正式回答从折叠执行记录里浮出来。
         self._end_task_round(session=self._agent_write_session(worker),
                              ok=not resumable and not _terminal_issue,
                              reason=(f"已暂停：{_pause_detail}" if resumable
-                                     else _terminal_issue))
+                                     else _terminal_issue or _review_notice),
+                             state=("需复核" if _review_notice else None))
         self._do_save()  # v4.58：agent 结束做一次最终落盘
         self._flush_render()  # v4.60o：冲刷待渲染定时器，避免末条消息重复插入
         self.input_box.setFocus()
