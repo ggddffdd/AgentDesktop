@@ -195,6 +195,7 @@
 - `border:1px solid border; border-radius:8px; padding:8px 10px; font-size:13px; color:text;`
 - 占位符 `placeholder` `#6B7280`（v4.197.0，见 §2.2.1）
 - 焦点：`border:1px solid accent` + `focus_glow` 蓝环
+- 输入框操作提示只出现一次；优先放在 placeholder，不再在输入框下方重复占一行。
 
 ### 4.3 卡片 / 面板
 
@@ -222,6 +223,11 @@
   渲染时只决定「在哪一项前插组标题」，`enumerate` 出来的 `i` 不受影响。
 - 新增导航项必须改**两处**：`nav_defs` 插项 + `NAV_GROUPS` 加成员。
   只改一处 → `tests/test_nav_ia_198.py` A4/A5/A6 判红（A4 抓顺序、A5 抓遗漏、A6 抓多余）。
+
+#### 4.4.2 对话流内容列（v4.344.0）
+
+- 工具记录、整轮任务卡和核验警示统一从助手头像右侧的内容列起排；缩进为头像 30px + 间隔 12px，即 42px。
+- 任务卡与核验警示的宽度跟随助手正文列（78%），避免在宽窗口中横跨整个聊天区；统一使用 `--chat-content-indent`，不在各类记录上另设偏移。
 
 ### 4.5 状态指示 / 标签
 

@@ -110,7 +110,7 @@ def _build_html(theme: dict) -> str:
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-:root {{ --theme: {theme_json}; }}
+:root {{ --theme: {theme_json}; --chat-content-indent: 42px; }}
 * {{ box-sizing: border-box; }}
 html, body {{ margin:0; padding:0; background: {t.get("bg", "#F7F8FC")};
   font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }}
@@ -179,10 +179,12 @@ html, body {{ margin:0; padding:0; background: {t.get("bg", "#F7F8FC")};
 .tool-name {{ font-weight: bold; color: {t.get("text", "#202124")}; }}
 .tool-args {{ color: {t.get("faint", "#6B7280")}; margin-left: 8px; }}
 .tool-result {{ color: {t.get("dim", "#5F6368")}; margin-left: 8px; font-style: italic; }}
-.tool-wrap {{ margin: 8px 0 8px 40px; }}
+.tool-wrap {{ margin: 8px 0 8px var(--chat-content-indent); }}
 .tool-wrap .tool-card {{ border-left: 3px solid {t.get("tool_done", "#34A853")}; }}
 /* ---- 任务容器：一轮任务只占一行，展开才看执行记录（v4.291.0） ---- */
-.task-box {{ margin: 10px 0 12px 20px; border: 1px solid {t.get("border", "#E5E7EB")};
+.task-box {{ width: 78%;
+  margin: 10px 0 12px var(--chat-content-indent);
+  border: 1px solid {t.get("border", "#E5E7EB")};
   border-radius: 10px; background: {t.get("card", "#FFFFFF")}; overflow: hidden; }}
 .task-head {{ display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   cursor: pointer; list-style: none; font-size: 12.5px; user-select: none; }}
@@ -215,7 +217,9 @@ html, body {{ margin:0; padding:0; background: {t.get("bg", "#F7F8FC")};
 .task-row.tr-critical .tr-text {{ color: {t.get("danger", "#D93025")}; }}
 .task-row.tr-notice .tr-text {{ color: {t.get("warn", "#B06000")}; }}
 .task-row .artifact-chips {{ margin-left: auto; }}
-.answer-warn {{ margin: 8px 0 4px 20px; padding: 6px 10px; font-size: 12px;
+.answer-warn {{ width: 78%;
+  margin: 8px 0 4px var(--chat-content-indent);
+  padding: 6px 10px; font-size: 12px;
   border-left: 3px solid {t.get("danger", "#D93025")};
   background: {t.get("card_blue_bg", "#EEF4FF")};
   color: {t.get("danger", "#D93025")}; border-radius: 6px; }}

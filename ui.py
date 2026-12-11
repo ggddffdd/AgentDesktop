@@ -1331,10 +1331,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
         ia_lay.addWidget(input_frame)
 
-        input_hint = QLabel("Enter 发送 · Shift+Enter 换行")
-        input_hint.setStyleSheet(f"color:{THEME['placeholder']};font-size:{THEME['font_micro']};padding-left:8px;")
-        ia_lay.addWidget(input_hint)
-
         # 下拉默认停在第一项「只聊天」。这里按已经对齐过的 agent / 权限档拨回去。
         self._sync_persona_widgets()
         return input_area

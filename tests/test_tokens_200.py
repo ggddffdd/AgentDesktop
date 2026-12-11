@@ -336,6 +336,15 @@ if os.path.isfile(FIXTURE):
         }),
     }
 
+    # v4.344.0（界面打磨）：删除输入框下方重复的快捷键提示 QLabel（input_hint），
+    # 其 setStyleSheet 实例从 ui.py 消失（before-only 净减少 1 条）。
+    # 快捷键说明仍保留在输入框 placeholder，仅去掉重复占行；登记净减少，非样式走样。
+    KNOWN_MIGRATIONS_344 = {
+        "ui.py": collections.Counter({
+            ('', '{"color": "#6B7280", "font-size": "12px", "padding-left": "8px"}'): 1,
+        }),
+    }
+
     KNOWN_ADDITIONS = {
         "automation_panel.py": collections.Counter({
             ("QCheckBox", '{"color": "#202124", "font-size": "13px"}'): 2,
@@ -496,7 +505,8 @@ if os.path.isfile(FIXTURE):
                  + KNOWN_MIGRATIONS_264.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_299.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_300.get(fn, collections.Counter())
-                 + KNOWN_MIGRATIONS_301.get(fn, collections.Counter()))
+                 + KNOWN_MIGRATIONS_301.get(fn, collections.Counter())
+                 + KNOWN_MIGRATIONS_344.get(fn, collections.Counter()))
         # known_add 通道：既吸收「同词条 +1 实例」，也吸收 v4.216 搬入侧（新文件词条）
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())
