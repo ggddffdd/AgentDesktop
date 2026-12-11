@@ -165,15 +165,18 @@ def checklist_unfinished(items, name_map=None):
     return [nm.get(t, t) for t, s in _checklist_rows(items) if s != "done"]
 
 
-def progress_caption(running_name, done, total):
+def progress_caption(running_name, done, total, failed=0):
     """输入框上方单行。running_name 为空表示这一轮没有进行中的工具。"""
     done = int(done or 0)
     total = int(total or 0)
+    failed = int(failed or 0)
     if running_name:
         cur = done + 1
         denom = max(total, cur)
         return "正在：%s (%d/%d)" % (running_name, cur, denom)
     if total > 0 and done >= total:
+        if failed:
+            return "已结束 · %d 步（%d 失败）" % (done, failed)
         return "做完了 · %d 步" % done
     if total > 0:
         return "正在：处理中 (%d/%d)" % (max(done, 1), total)

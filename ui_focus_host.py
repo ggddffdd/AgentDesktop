@@ -127,7 +127,7 @@ class FocusChromeMixin:
     def _tool_progress_note(self, display_name, running, success=True):
         st = getattr(self, "_tool_prog_state", None)
         if not isinstance(st, dict):
-            st = {"total": 0, "done": 0, "running": "", "log": []}
+            st = {"total": 0, "done": 0, "failed": 0, "running": "", "log": []}
             self._tool_prog_state = st
         if running:
             st["total"] = int(st.get("total") or 0) + 1
@@ -135,6 +135,8 @@ class FocusChromeMixin:
             st.setdefault("log", []).append("正在 " + display_name)
         else:
             st["done"] = int(st.get("done") or 0) + 1
+            if not success:
+                st["failed"] = int(st.get("failed") or 0) + 1
             st["running"] = ""
             st.setdefault("log", []).append(
                 ("完成 " if success else "失败 ") + display_name)
@@ -147,7 +149,7 @@ class FocusChromeMixin:
             return
         st = self._tool_prog_state
         cap = ui_focus.progress_caption(st.get("running") or "", st.get("done") or 0,
-                                        st.get("total") or 0)
+                                        st.get("total") or 0, st.get("failed") or 0)
         self._tool_progress_label.setText(cap)
         self._tool_progress_detail.setText("\n".join(st.get("log") or []))
         try:
@@ -222,7 +224,8 @@ class FocusChromeMixin:
             return None
 
     def _clear_tool_progress(self):
-        self._tool_prog_state = {"total": 0, "done": 0, "running": "", "log": []}
+        self._tool_prog_state = {"total": 0, "done": 0, "failed": 0,
+                                 "running": "", "log": []}
         # v4.331.0：任务收尾时清单收起；还有没完成的项就提醒一句（不靠模型自述）
         _left = ui_focus.checklist_unfinished(getattr(self, "_plan_items", None),
                                               getattr(self, "_TOOL_NAME_MAP", None))

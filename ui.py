@@ -1120,7 +1120,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         ia_lay.setSpacing(8)
 
         # v4.264.0：工具进度单行（默认不往气泡里刷工具卡）+ 人话三档 + 信任徽章
-        self._tool_prog_state = {"total": 0, "done": 0, "running": "", "log": []}
+        self._tool_prog_state = {"total": 0, "done": 0, "failed": 0,
+                                 "running": "", "log": []}
         self._tool_progress = QFrame()
         self._tool_progress.setVisible(False)
         self._tool_progress.setStyleSheet(
