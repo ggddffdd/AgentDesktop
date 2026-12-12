@@ -1751,25 +1751,20 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     def _build_orchestrate_page(self):
         # v4.152.2：**幂等** —— 内容改由「首次切页」补建（_ensure_lazy_page），
         # 但外部（验证脚本等）也可能显式调用；重复构建会把控件二次 addWidget 到同一页。
-        from theme_qss import label_micro, label_second, label_title, label_title_xl
+        from theme_qss import label_micro, label_second, label_title
         if getattr(self, "_orchestrate_built", False):
             return
         self._orchestrate_built = True
         page = self.orchestrate_page
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(32, 24, 32, 24)
-        lay.setSpacing(16)
+        lay, _, _ = build_workspace_shell(
+            page, "小说一条龙 · 编排",
+            "爆款雷达 → 选题验证 → 成稿 → 审稿 → 定稿。短篇按目标字数一次生成，长篇按章续写；"
+            "雷达给出切入点后需先选择，运行中可暂停并补充意见。")
 
-        head = QLabel("小说一条龙 · 编排")
-        head.setStyleSheet(label_title_xl())
-        lay.addWidget(head)
-        sub = QLabel("精简流水线（3Phase+2检查）：爆款雷达 → 选题验证 → 写手成稿 → 虚拟编辑审稿 → 终稿定稿"
-                     "（节点间传递上文，结果写入下方日志）。短篇按「字数」一次性写满；长篇按章生成，"
-                     "跑完点「续写下一章」出下一章。\n注意：爆款雷达出 3 个切入点后【会停下等你选定】，运行中可随时点「暂停/插入意见」改方向。")
-        sub.setStyleSheet(label_second())
-        lay.addWidget(sub)
-
-        cfg_row = QHBoxLayout()
+        cfg_card, cfg_lay = workspace_card()
+        topic_label = QLabel("创作主题")
+        topic_label.setStyleSheet(label_second(color_key="dim", weight="semibold"))
+        cfg_lay.addWidget(topic_label)
         self.orch_topic = QLineEdit()
         self.orch_topic.setPlaceholderText("输入小说主题，如：重生回到高考前")
         self.orch_topic.setFixedHeight(34)
@@ -1777,7 +1772,20 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"QLineEdit{{background:{THEME['card']};border:1px solid {THEME['border']};"
             f"border-radius:8px;padding:0 12px;font-size:13px;color:{THEME['text']};}}"
             f"QLineEdit:focus{{border:1px solid {THEME['accent']};}}")
-        cfg_row.addWidget(self.orch_topic, 1)
+        cfg_lay.addWidget(self.orch_topic)
+        cfg_row = QHBoxLayout()
+        cfg_row.setSpacing(12)
+
+        def _orch_field(title, control):
+            field = QWidget()
+            field_lay = QVBoxLayout(field)
+            field_lay.setContentsMargins(0, 0, 0, 0)
+            field_lay.setSpacing(4)
+            field_label = QLabel(title)
+            field_label.setStyleSheet(label_second(color_key="dim"))
+            field_lay.addWidget(field_label)
+            field_lay.addWidget(control)
+            return field
 
         self.orch_len_type = _NoWheelCombo()
         self.orch_len_type.addItems(["短篇", "长篇"])
@@ -1786,7 +1794,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.orch_len_type.setStyleSheet(
             f"QComboBox{{background:{THEME['card']};border:1px solid {THEME['border']};"
             f"border-radius:8px;padding:0 12px;font-size:13px;color:{THEME['text']};}}")
-        cfg_row.addWidget(self.orch_len_type)
+        self.orch_len_type.setMinimumWidth(120)
+        cfg_row.addWidget(_orch_field("篇幅", self.orch_len_type), 1)
 
         self.orch_words = QSpinBox()
         self.orch_words.setRange(300, 200000)
@@ -1799,7 +1808,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"QSpinBox{{background:{THEME['card']};border:1px solid {THEME['border']};"
             f"border-radius:8px;padding:0 12px;font-size:13px;color:{THEME['text']};}}"
             f"QSpinBox:focus{{border:1px solid {THEME['accent']};}}")
-        cfg_row.addWidget(self.orch_words)
+        self.orch_words.setMinimumWidth(140)
+        cfg_row.addWidget(_orch_field("目标字数", self.orch_words), 1)
 
         self.orch_platform = _NoWheelCombo()
         self.orch_platform.addItems(["番茄小说", "知乎", "公众号", "抖音", "头条"])
@@ -1807,13 +1817,18 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.orch_platform.setStyleSheet(
             f"QComboBox{{background:{THEME['card']};border:1px solid {THEME['border']};"
             f"border-radius:8px;padding:0 12px;font-size:13px;color:{THEME['text']};}}")
-        cfg_row.addWidget(self.orch_platform)
+        self.orch_platform.setMinimumWidth(150)
+        cfg_row.addWidget(_orch_field("发布平台", self.orch_platform), 1)
+        cfg_lay.addLayout(cfg_row)
+
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
 
         self.orch_run_btn = QPushButton("开始生成")
         self.orch_run_btn.setFixedHeight(34)
         self.orch_run_btn.setStyleSheet(self._primary_btn_style())
         self.orch_run_btn.clicked.connect(self._run_orchestrate)
-        cfg_row.addWidget(self.orch_run_btn)
+        action_row.addWidget(self.orch_run_btn)
 
         self.orch_continue_btn = QPushButton("续写下一章")
         self.orch_continue_btn.setFixedHeight(34)
@@ -1821,7 +1836,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.orch_continue_btn.setEnabled(False)
         self.orch_continue_btn.setToolTip("基于已生成底稿继续写（长篇出下一章 / 短篇扩写）")
         self.orch_continue_btn.clicked.connect(self._continue_orchestrate)
-        cfg_row.addWidget(self.orch_continue_btn)
+        action_row.addWidget(self.orch_continue_btn)
 
         self.orch_pause_btn = QPushButton("暂停/插入意见")
         self.orch_pause_btn.setFixedHeight(34)
@@ -1829,13 +1844,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.orch_pause_btn.setEnabled(False)
         self.orch_pause_btn.setToolTip("运行中请求在下一个阶段边界暂停，可插入修改意见")
         self.orch_pause_btn.clicked.connect(self._request_orch_pause)
-        cfg_row.addWidget(self.orch_pause_btn)
-
-        clear_btn = QPushButton("清空")
-        clear_btn.setFixedHeight(34)
-        clear_btn.setStyleSheet(self._secondary_btn_style())
-        clear_btn.clicked.connect(lambda: self.orch_log.clear())
-        cfg_row.addWidget(clear_btn)
+        action_row.addWidget(self.orch_pause_btn)
+        action_row.addStretch(1)
 
         # v4.121：Agent 军团 —— 可自定义团队角色的多项目编排，与小说流水线并列，
         # 不局限于文案创作（数据层 legion.py / 执行器 legion_worker.py / 界面 legion_ui.py）
@@ -1846,8 +1856,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"QPushButton{{background:{THEME['panel2']};color:{THEME['accent']};"
             f"border:1px solid {THEME['accent']};border-radius:6px;padding:0 12px;}}")
         legion_btn.clicked.connect(self._open_legion)
-        cfg_row.addWidget(legion_btn)
-        lay.addLayout(cfg_row)
+        action_row.addWidget(legion_btn)
+        cfg_lay.addLayout(action_row)
+        lay.addWidget(cfg_card)
 
         node_colors = {"blue": THEME['accent'], "green": THEME['ok'],
                        "orange": THEME['warn'], "purple": THEME['accent2'],
@@ -1876,7 +1887,12 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             cl.addWidget(st)
             node_grid.addWidget(card, i // 3, i % 3)
             self.orch_node_status.append(st)
-        lay.addLayout(node_grid)
+        stage_card, stage_lay = workspace_card()
+        stage_title = QLabel("流水线进度")
+        stage_title.setStyleSheet(label_title())
+        stage_lay.addWidget(stage_title)
+        stage_lay.addLayout(node_grid)
+        lay.addWidget(stage_card)
 
         # —— 选题闸门：爆款雷达出选项后，展示让你选定（隐藏，需要时显示）——
         self.orch_choice_box = QGroupBox("① 爆款雷达已给出切入点，请选定（或自填）")
@@ -1936,12 +1952,25 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.orch_pause_box.setVisible(False)
         lay.addWidget(self.orch_pause_box)
 
+        log_card, log_lay = workspace_card()
+        log_head = QHBoxLayout()
+        log_title = QLabel("执行记录")
+        log_title.setStyleSheet(label_title())
+        log_head.addWidget(log_title)
+        log_head.addStretch(1)
+        clear_btn = QPushButton("清空记录")
+        clear_btn.setFixedHeight(32)
+        clear_btn.setStyleSheet(self._secondary_btn_style())
+        clear_btn.clicked.connect(lambda: self.orch_log.clear())
+        log_head.addWidget(clear_btn)
+        log_lay.addLayout(log_head)
         self.orch_log = QTextEdit()
         self.orch_log.setReadOnly(True)
         self.orch_log.setStyleSheet(
             f"QTextEdit{{background:{THEME['card']};border:1px solid {THEME['border']};"
             f"border-radius:10px;padding:12px;font-size:13px;line-height:1.6;color:{THEME['text']};}}")
-        lay.addWidget(self.orch_log, 1)
+        log_lay.addWidget(self.orch_log, 1)
+        lay.addWidget(log_card, 1)
 
         # 断点恢复横幅（崩溃/强杀遗留的检查点，启动时提示续跑）
         self._orch_resume_banner = None
@@ -3137,11 +3166,13 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet(scroll_transparent())
         inner = QWidget()
-        grid = QGridLayout(inner)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(12)
+        inner.setStyleSheet("background:transparent;")
+        categories_lay = QVBoxLayout(inner)
+        categories_lay.setContentsMargins(0, 0, 0, 0)
+        categories_lay.setSpacing(16)
         scroll.setWidget(inner)
         lay.addWidget(scroll, 1)
 
@@ -3152,33 +3183,62 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             cats.setdefault(c, []).append(sk)
             if c not in order:
                 order.append(c)
-        r = 0
         for c in order:
+            category_card = QFrame()
+            category_card.setStyleSheet(
+                f"QFrame{{background:{THEME['card']};border:1px solid {THEME['border']};"
+                f"border-radius:12px;}}")
+            category_lay = QVBoxLayout(category_card)
+            category_lay.setContentsMargins(16, 14, 16, 16)
+            category_lay.setSpacing(10)
+            category_head = QHBoxLayout()
             cl = QLabel(c)
-            cl.setStyleSheet(label_second(color_key="faint", weight="semibold"))
-            grid.addWidget(cl, r, 0, 1, 3)
-            r += 1
-            col = 0
-            for sk in cats[c]:
-                btn = QPushButton(f"  {sk.get('name','')}")
+            cl.setStyleSheet(label_second(color_key="text", weight="semibold"))
+            category_head.addWidget(cl)
+            category_head.addStretch(1)
+            count = QLabel(str(len(cats[c])))
+            count.setStyleSheet(
+                f"color:{THEME['faint']};font-size:{THEME['font_micro']};"
+                f"background:{THEME['panel2']};border-radius:10px;padding:2px 8px;")
+            category_head.addWidget(count)
+            category_lay.addLayout(category_head)
+
+            skill_grid = QGridLayout()
+            skill_grid.setHorizontalSpacing(12)
+            skill_grid.setVerticalSpacing(10)
+            skill_grid.setColumnStretch(0, 1)
+            skill_grid.setColumnStretch(1, 1)
+            for i, sk in enumerate(cats[c]):
+                skill_card = QFrame()
+                skill_card.setMinimumHeight(82)
+                skill_card.setStyleSheet(
+                    f"QFrame{{background:{THEME['surface']};border:1px solid {THEME['border']};"
+                    f"border-radius:10px;}}")
+                skill_lay = QVBoxLayout(skill_card)
+                skill_lay.setContentsMargins(10, 8, 10, 8)
+                skill_lay.setSpacing(4)
+                btn = QPushButton(sk.get('name', ''))
                 btn.setIcon(_nav_icon_qicon(_skill_icon_name(sk), THEME["accent"], 17))
-                btn.setFixedHeight(64)
+                btn.setFixedHeight(32)
                 btn.setCursor(Qt.PointingHandCursor)
                 btn.setStyleSheet(
-                    f"QPushButton{{background:{THEME['card']};border:1px solid {THEME['border']};"
-                    f"border-radius:10px;padding:8px 12px;font-size:13px;font-weight:500;"
-                    f"color:{THEME['text']};text-align:left;}}"
-                    f"QPushButton:hover{{border-color:{THEME['accent']};background:{THEME['surface']};}}")
+                    f"QPushButton{{background:transparent;border:none;padding:0 2px;"
+                    f"font-size:13px;font-weight:600;color:{THEME['text']};text-align:left;}}"
+                    f"QPushButton:hover{{color:{THEME['accent']};}}")
                 btn.setToolTip(sk.get("desc", ""))
                 btn.clicked.connect(lambda _=False, sid=sk["id"]: self._on_tool_pick(sid))
-                grid.addWidget(btn, r, col)
-                col += 1
-                if col >= 3:
-                    col = 0
-                    r += 1
-            if col != 0:
-                r += 1
-        grid.setRowStretch(r, 1)
+                skill_lay.addWidget(btn)
+                desc = QLabel(sk.get("desc", ""))
+                desc.setWordWrap(True)
+                desc.setMaximumHeight(36)
+                desc.setStyleSheet(
+                    f"font-size:{THEME['font_micro']};color:{THEME['dim']};"
+                    f"background:transparent;border:none;")
+                skill_lay.addWidget(desc)
+                skill_grid.addWidget(skill_card, i // 2, i % 2)
+            category_lay.addLayout(skill_grid)
+            categories_lay.addWidget(category_card)
+        categories_lay.addStretch(1)
 
     def _on_tool_pick(self, sid):
         self._on_skill_pick(sid)
@@ -3205,9 +3265,13 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         info = QWidget()
         info.setObjectName("settingsInfoCard")
         info.setStyleSheet(f"QWidget#settingsInfoCard{{background:{THEME['card']};border:1px solid {THEME['border']};"
-                           f"border-radius:10px;padding:16px;}}")
+                           f"border-radius:10px;}}")
         il = QVBoxLayout(info)
+        il.setContentsMargins(16, 14, 16, 14)
         il.setSpacing(8)
+        info_title = QLabel("当前状态与导出")
+        info_title.setStyleSheet(f"{label_title()}background:transparent;")
+        il.addWidget(info_title)
         prof = self.cfg.get("model_profiles", {})
         cur = next((n for n, p in prof.items()
                     if p.get("base_url") == self.cfg.get("base_url")
@@ -3223,7 +3287,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         key = self.cfg.get("api_key", "")
         il.addWidget(self._kv("API Key",
                      ("●" * min(8, len(key)) or "未设置") + ("（已隐藏）" if key else "")))
-        lay.addWidget(info)
 
         btn_row = QHBoxLayout()
         export_btn = QPushButton("导出当前对话")
@@ -3237,10 +3300,17 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         diag_btn.clicked.connect(self.export_diagnostic)
         btn_row.addWidget(diag_btn)
         btn_row.addStretch(1)
-        lay.addLayout(btn_row)
+        il.addLayout(btn_row)
+        lay.addWidget(info)
+        base_section = QLabel("基础设置")
+        base_section.setStyleSheet(f"{label_title()}background:transparent;")
+        lay.addWidget(base_section)
         self._mount_settings_form(lay)
 
         # ===== v4.128：Agnes 文本模型（军团 / 导演台所有文本环节）=====
+        model_section = QLabel("模型与生成行为")
+        model_section.setStyleSheet(f"{label_title()}background:transparent;")
+        lay.addWidget(model_section)
         at_card = QWidget()
         at_card.setObjectName("settingsAgnesTextCard")
         at_card.setStyleSheet(f"QWidget#settingsAgnesTextCard{{background:{THEME['card']};border:1px solid {THEME['border']};"
@@ -3314,6 +3384,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         lay.addWidget(at_card)
 
         # ===== 我的记忆（跨对话长期记忆）=====
+        data_section = QLabel("记忆与扩展")
+        data_section.setStyleSheet(f"{label_title()}background:transparent;")
+        lay.addWidget(data_section)
         mem_card = QWidget()
         mem_card.setObjectName("settingsMemCard")
         mem_card.setStyleSheet(f"QWidget#settingsMemCard{{background:{THEME['card']};border:1px solid {THEME['border']};"
@@ -6437,16 +6510,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         except Exception:
             pass
 
-        # ---- 导出 ----
-        export_btn = QPushButton("导出当前对话")
-        export_btn.setFixedHeight(32)
-        export_btn.setStyleSheet(
-            f"QPushButton{{background:{THEME['elev']};border:none;border-radius:8px;"
-            f"padding:8px 8px;font-size:13px;color:{THEME['text']};text-align:left;}}"
-            f"QPushButton:hover{{background:{THEME['border_highlight']};}}")
-        export_btn.clicked.connect(self.export_session)
-        layout.addWidget(export_btn)
-
         return popup
 
     def _mount_settings_form(self, lay):
@@ -7651,17 +7714,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         _, _m, _ = self._route_model(_msgs, force_complex=(_ti or _has_img),
                                      reason="agent_worker")
         _vision_ok = _model_supports_vision(_m)
-        # 统一走 _sanitize_msg_for_api——滤掉 tool/tool_log/None；视觉模型保留多模态
-        # list（含图像），非视觉归一化为纯文本（list 原样发接口会 400）。
-        # v4.125 N-01：Agent 管线历史走保真压缩（_build_api_history）——
-        # 保留 tool_calls+tool 配对，续跑/继续时模型看得见工具调用记录，不再失忆重干。
-        # v4.297.0：自动化专属会话（auto_{id}）几百条 tool / tool_log / 空气泡
-        # 只增不减，每轮整份回灌会把单任务 token 堆到熔断（804168/800000）。
-        # 定时任务每轮都是一张新任务单，这里改成薄的投喂视图：上一轮最终答复
-        # + 本轮指令。落盘的完整执行记录一条不删，随时可回放。
-        # 双保险：既要 _auto_task_active 在跑，也要 sid 确实是专属会话前缀，
-        # 免得标志位残留时把普通聊天历史一起砍了。裁剪失败/无本轮指令一律
-        # fail-open 回退原历史，绝不因为优化把任务弄丢。
+        # 统一走 _sanitize_msg_for_api（视觉保留多模态 list，非视觉纯文本）；
+        # v4.297 自动化专属会话薄投喂上一轮答复+本轮指令，完整记录仍落盘可回放。
         _auto_t = getattr(self, "_auto_task_active", None)
         _hist_src = session.messages
         if _auto_t is not None and str(getattr(session, "sid", "") or "").startswith(
@@ -8052,19 +8106,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
 
 
-    # ---- v4.194 批⑧：可数事实计数回验（读全了却数错 → 标红） ----
-    # 背景（2026-10-01 对照实验现场②实锤）：小臭**已读全** 95137 字符 / 480 节的文件
-    #   （正文事实 9/9 全对），却称「第003节~第081节（共 80 个）」——真值 477 节，差 6 倍。
-    #   关键性质：这不是编造**内容**，是**全局计数失准**；七层全拦不住：
-    #     批③ 只比对版本号字符串；批④/⑤/⑦ 只管读没读完（读完了即放行）；
-    #     且「477 vs 80」**没有原文出处可对照**——不是引用错误，是统计错误。
-    # 本层原理：可数事实是**唯一可确定性回验**的编造类型——答案不在文件「哪一处」，
-    #   而在「全文有几个可数单元」，可用正则对文件真数，与回复里的数字比对。
-    # 判据（宁窄勿宽，防误报）：
-    #   同时满足 ① 单位词（节/章/条/项/行/个/段）② 数字紧邻单位词
-    #             ③ 能绑定到本轮**读全**的具体文件（出现文件名/stem/指代）
-    #   豁免：模糊表述（约/大概/左右/多个/数十/N 多）、否定语境（并没有 80 节）、
-    #         该文件本轮未读全（有空洞 → 让位批⑦，本层不越权）。
+    # v4.194 批⑧：可数事实计数回验——正则数全文可数单元，与回复中「数字+单位词」比对（读全才验）。
     _COUNT_UNIT_WORDS = ("节", "章", "条", "项", "行", "段", "个", "页", "篇")
     # 模糊表述：出现即不参与回验（模型自己都说"大约"，事后无对错可言）
     _COUNT_VAGUE_KW = ("约", "大概", "大约", "左右", "上下", "多个", "数十",
@@ -8084,24 +8126,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
 
 
-    # ---- v4.195 批⑩：Claim-Evidence 断言-证据绑定（declarative 转向的核心） ----
-    #
-    # 前八层做的是 **detective**：事后检测 + 猜模型意图。
-    #   批③猜「这句是不是在引用」、批⑤/⑦猜「读完没有」、
-    #   legion 猜「数字附近有没有 URL」。
-    #   → 猜就有绕过空间（先集中列来源再给数字、「据公开资料」模糊措辞、
-    #     用表格让数字脱离检测窗口……本质都是让机器猜不出来）。
-    #
-    # 批⑩ 改成 **declarative**：模型显式声明，机器只验证、不推断。
-    #   · 工具结果先登记成编号证据 [EV#n]（批⑨ 已落地，完整原文留存）
-    #   · 模型引用时必须标注 ⟦EV#n⟧，可精确到行 ⟦EV#n:L12-30⟧
-    #   · 机器只问一句：**这条被引用的证据原文，支不支持这句断言**
-    #
-    # 三条防误报铁律：
-    #   1) 本轮没有登记任何证据 → 本层直接退出，让位批③（不抢活、不双标）
-    #   2) 回复完全没用 ⟦EV#n⟧ 协议 → 不做裸断言扫描（渐进生效，
-    #      否则一上来就全站标红，等于把批③的活抢过来还做得更吵）
-    #   3) 抽不出「确定性可回验 token」的句子不验（宁漏勿错）
+    # v4.195 批⑩：Claim-Evidence 断言-证据绑定 —— declarative 转向：
+    # 模型显式标注 ⟦EV#n⟧ 引用已登记证据，机器只验证原文是否支持断言（不猜意图）。
 
     # 强证据 token：**确定性可在证据原文里 grep 到**的最小单元。
     # 有了它，「URL 存在即通过」这种粗判据就被换掉了。
@@ -8583,16 +8609,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 pass
         elif force_tool:
             if self._is_reasoning_model(_model, _base_url):
-                # v4.102 fix11：DeepSeek 思考模式不支持任何 tool_choice 自定义——
-                # 连指定函数 {"function":{"name":force_tool}} 也返回 400
-                # 「Thinking mode does not support this tool_choice」（fix10 只豁免了
-                # "required"，这里连 force_tool 也要豁免，否则视频/生图首步直接 400 → 空响应）。
-                # 改为在消息尾部注入强制指令，让思考模型自然决定调用指定工具，
-                # 不设 tool_choice（思考模式默认行为）。
-                #
-                # v4.168.1：参数示例**从该工具自己的 schema 里取**，不再硬编码
-                # （此前无论强制哪个工具都写「如 prompt / duration / aspect / dialogue」，
-                #   强制 browser_open 时就变成"让浏览器工具填视频参数"的荒谬指令）。
+                # v4.102 fix11：思考模式不支持 tool_choice；改为消息尾部注入强制指令，不设 tool_choice。
+                # v4.168.1：参数示例从工具自身 schema 取，不硬编码。
                 _ph = self._tool_param_hint(tools, force_tool)
                 _arg_hint = (f"该工具的参数为：{_ph}。请按它传参，不要臆造参数。"
                              if _ph else "请严格按该工具的 schema 传参，不要臆造参数。")

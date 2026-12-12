@@ -166,7 +166,6 @@ if os.path.isfile(FIXTURE):
             ("", '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px"}'): 1,
             ("", '{"color": "#1A73E8", "font-size": "12px"}'): 2,
             # v4.301 生图/生视频新增两个结果标题，抵消原净迁出 3 中的两条，净迁出为 1。
-            ("", '{"color": "#202124", "font-size": "15px", "font-weight": "600"}'): 1,
             ("", '{"color": "#34A853", "font-size": "12px"}'): 1,
             # v4.264 有一处 12px 次级字留在 ui.py，净迁出是 2。
             ("", '{"color": "#5F6368", "font-size": "12px"}'): 2,
@@ -293,7 +292,6 @@ if os.path.isfile(FIXTURE):
             ('', '{"background": "transparent", "color": "#6B7280", "font-size": "12px", "margin-top": "1px"}'): 1,
             ('', '{"background": "transparent", "color": "#6B7280", "font-size": "12px", "padding-left": "16px", "padding-top": "2px"}'): 1,
             ('', '{"background": "transparent", "color": "#FFFFFF", "font-size": "15px", "font-weight": "600"}'): 1,
-            ('', '{"background": "transparent"}'): 1,
             ('', '{"color": "#1A73E8", "font-size": "12px", "font-weight": "400"}'): 1,
             ('', '{"color": "#1A73E8", "font-size": "15px", "font-weight": "600", "margin-bottom": "4px"}'): 1,
             ('', '{"color": "#202124", "font-size": "28px", "font-weight": "700", "letter-spacing": "-0.5px", "margin-bottom": "24px"}'): 1,
@@ -314,7 +312,6 @@ if os.path.isfile(FIXTURE):
     KNOWN_MIGRATIONS_301 = {
         "automation_panel.py": collections.Counter({
             ('', '{"color": "#202124", "font-size": "20px", "font-weight": "700"}'): 1,
-            ('', '{"color": "#5F6368", "font-size": "12px"}'): 1,
         }),
         "digital_twin_panel.py": collections.Counter({
             ('', '{"color": "#202124", "font-size": "20px", "font-weight": "700"}'): 1,
@@ -517,6 +514,44 @@ if os.path.isfile(FIXTURE):
         }),
     }
 
+    # v4.347.0：六页布局整理（导演台分行 / 军团留白 / 自动化计数 / 工具箱卡片 / 设置合卡 / 编排分区）。
+    # 新增样式实例与净迁出按冻结基线多重集实测登记；反向判据 B1b/B1c 禁止空条目。
+    KNOWN_ADDITIONS_347 = {
+        "ui.py": collections.Counter({
+            ('', '{"background": "#F1F3F4", "border-radius": "10px", "color": "#6B7280", "font-size": "12px", "padding": "2px 8px"}'): 1,
+            ('', '{"background": "transparent", "border": "none", "color": "#5F6368", "font-size": "12px"}'): 1,
+            ('', '{"background": "transparent", "color": "#202124", "font-size": "15px", "font-weight": "600"}'): 4,
+            ('', '{"color": "#202124", "font-size": "12px", "font-weight": "600"}'): 1,
+            ('', '{"color": "#202124", "font-size": "15px", "font-weight": "600"}'): 1,
+            ('', '{"color": "#5F6368", "font-size": "12px", "font-weight": "600"}'): 1,
+            ('QFrame', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px"}'): 1,
+            ('QFrame', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "12px"}'): 1,
+            ('QPushButton', '{"background": "transparent", "border": "none", "color": "#202124", "font-size": "13px", "font-weight": "600", "padding": "0 2px", "text-align": "left"}'): 1,
+            ('QPushButton:hover', '{"color": "#1A73E8"}'): 1,
+            ('QWidget#settingsInfoCard', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px"}'): 1,
+        }),
+        "director_panel.py": collections.Counter({
+            ('', '{"color": "#5F6368", "font-size": "12px"}'): 1,
+        }),
+    }
+    KNOWN_MIGRATIONS_347 = {
+        "ui.py": collections.Counter({
+            ('', '{"QPushButton": "hover"}'): 1,
+            ('', '{"color": "#202124", "font-size": "20px", "font-weight": "700"}'): 1,
+            ('', '{"color": "#6B7280", "font-size": "12px", "font-weight": "600"}'): 1,
+            ('QPushButton', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px", "color": "#202124", "font-size": "13px", "font-weight": "500", "padding": "8px 12px", "text-align": "left"}'): 1,
+            ('QPushButton', '{"background": "#FFFFFF", "border": "none", "border-radius": "8px", "color": "#202124", "font-size": "13px", "padding": "8px 8px", "text-align": "left"}'): 1,
+            ('QPushButton:hover', '{"background": "#D2D5DA"}'): 1,
+            ('QPushButton:hover', '{"background": "#FFFFFF", "border-color": "#1A73E8"}'): 1,
+            ('QWidget#settingsInfoCard', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px", "padding": "16px"}'): 1,
+        }),
+        "director_panel.py": collections.Counter({
+            ('', '{"color": "#202124", "font-size": "13px"}'): 4,
+            ('', '{"color": "#6B7280", "font-size": "12px"}'): 1,
+        }),
+    }
+
+
     files = sorted(set(before) | set(after))
     for fn in files:
         cb = collections.Counter(before.get(fn, []))
@@ -530,13 +565,16 @@ if os.path.isfile(FIXTURE):
                  + KNOWN_MIGRATIONS_300.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_301.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_344.get(fn, collections.Counter())
-                 + KNOWN_MIGRATIONS_346.get(fn, collections.Counter()))
+                 + KNOWN_MIGRATIONS_346.get(fn, collections.Counter())
+                 + KNOWN_MIGRATIONS_347.get(fn, collections.Counter()))
         # known_add 通道：既吸收「同词条 +1 实例」，也吸收 v4.216 搬入侧（新文件词条）
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_301.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_345.get(fn, collections.Counter())
-                     + KNOWN_MIGRATION_TARGETS_216.get(fn, collections.Counter()))
+                     + KNOWN_MIGRATION_TARGETS_216.get(fn, collections.Counter())
+                     + KNOWN_ADDITIONS_347.get(fn, collections.Counter()))
+
         # 扣掉已登记的有意迁移后，剩下的差异必须为零
         rest_before = cb - ca - known
         # 扣掉已登记的「同词条 +1 实例」后，剩下的**新增**一律红

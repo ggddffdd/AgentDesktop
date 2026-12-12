@@ -65,6 +65,7 @@ EXEMPT = {
         17: '34px 发送/停止/录音按钮（胶囊 34/2）',
         18: '36px 搜索框（胶囊 36/2）',
         22: '44px 徽章（圆形 44/2）',
+        12: 'v4.347 工具箱分类白卡（§4.6 指定）',
         # v4.300.0：24px 大胶囊导航已按新设计改为 8px 矩形，不再豁免。
     },
     'chat_web.py': {
@@ -80,6 +81,9 @@ EXEMPT = {
     },
     'automation_panel.py': {
         9: '自动化 badge（胶囊）',
+    },
+    'legion_ui.py': {
+        12: 'v4.347 军团项目栏白卡（§4.6 指定）',
     },
 }
 
@@ -130,6 +134,8 @@ def main():
         ('director_panel.py', 14, '步骤徽章必须保持 14px 胶囊'),
         ('director_panel.py', 12, '导演参数白卡必须保持 §4.6 的 12px 圆角'),
         ('ui_widgets.py', 12, '共享工作区白卡必须保持 §4.6 的 12px 圆角'),
+        ('ui.py', 12, '工具箱分类白卡必须保持 §4.6 的 12px 圆角'),
+        ('legion_ui.py', 12, '军团项目栏白卡必须保持 §4.6 的 12px 圆角'),
         ('automation_panel.py', 9, '自动化 badge 必须保持 9px 胶囊'),
     ]
     for f, v, label in expect_present:

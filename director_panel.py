@@ -679,29 +679,32 @@ def build_director_panel(app):
         s.setStyleSheet(_combo_style())
         return s
 
-    # --- 第一行：分镜数 / 每镜时长 / 智能开关 ---
+    def _field(label_text, control):
+        field = QWidget()
+        field_lay = QVBoxLayout(field)
+        field_lay.setContentsMargins(0, 0, 0, 0)
+        field_lay.setSpacing(4)
+        field_label = QLabel(label_text)
+        field_label.setStyleSheet(label_second())
+        field_lay.addWidget(field_label)
+        field_lay.addWidget(control)
+        return field
+
+    # --- 第一行：基础镜头参数 ---
     row1 = QHBoxLayout()
     row1.setSpacing(12)
-    nlab = QLabel("分镜数")
-    nlab.setStyleSheet(label_body())
-    nlab.setFixedWidth(50)
-    row1.addWidget(nlab)
     # v4.154：上限放宽到 40（对齐「AI 智能分镜」可能给出的丰富科普/纪录片上限）
     app.director_n = _spin((1, 40), 4, " 镜")
     app.director_n.setFixedWidth(90)
     app.director_n.setToolTip("「AI 智能分镜」开启时：此为兜底默认，实际镜数由 AI 按剧本决定；\n关闭时：严格按此数拆分。")
-    row1.addWidget(app.director_n)
+    row1.addWidget(_field("分镜数", app.director_n))
     app.director_inputs.append(app.director_n)
 
-    dlab = QLabel("每镜")
-    dlab.setStyleSheet(label_body())
-    dlab.setFixedWidth(40)
-    row1.addWidget(dlab)
     # 新版 agnes-video-2.5-flash 时长合法范围 4~12 秒（旧版 3~16s）
     app.director_duration = _spin((4, 12), 5, " 秒")
     app.director_duration.setFixedWidth(90)
     app.director_duration.setToolTip("「AI 智能分镜」开启时：此为每镜时长兜底默认，AI 可按内容给每镜不同的 4~12 秒；\n关闭时：所有镜统一用此秒数。")
-    row1.addWidget(app.director_duration)
+    row1.addWidget(_field("每镜时长", app.director_duration))
     app.director_inputs.append(app.director_duration)
 
     # v4.154：AI 智能分镜开关（默认勾选）。开启后 AI 自主决定分镜数量与每镜时长，
@@ -713,28 +716,19 @@ def build_director_panel(app):
         "勾选：以你填的镜数为中心，最多偏离 2 镜，偏离会写在状态栏；每镜时长仍可在 4~12 秒。\n"
         "取消：必须正好是这个镜数，每镜秒数也按这里锁死。")
     row1.addWidget(app.director_smart)
-
-    rlab = QLabel("分辨率")
-    rlab.setStyleSheet(label_body())
-    rlab.setFixedWidth(50)
-    row1.addWidget(rlab)
     app.director_resolution = QComboBox()
     for label, val in RES_PRESETS:
         app.director_resolution.addItem(label, val)
     app.director_resolution.setCurrentIndex(2)
     app.director_resolution.setFixedHeight(34)
     app.director_resolution.setStyleSheet(_combo_style())
-    row1.addWidget(app.director_resolution, 1)
+    row1.addWidget(_field("分辨率", app.director_resolution), 1)
     app.director_inputs.append(app.director_resolution)
     pl.addLayout(row1)
 
-    # --- 第二行：风格 + 复选框 ---
+    # --- 第二行：视觉风格与生成模式 ---
     row2 = QHBoxLayout()
     row2.setSpacing(12)
-    slab = QLabel("风格")
-    slab.setStyleSheet(label_body())
-    slab.setFixedWidth(40)
-    row2.addWidget(slab)
     app.director_style = QComboBox()
     for label, val in STYLE_ITEMS:
         app.director_style.addItem(label, val)
@@ -742,10 +736,9 @@ def build_director_panel(app):
     app.director_style.setFixedHeight(34)
     app.director_style.setStyleSheet(_combo_style())
     app.director_style.setMinimumWidth(160)
-    row2.addWidget(app.director_style)
+    row2.addWidget(_field("视觉风格", app.director_style), 1)
     app.director_inputs.append(app.director_style)
 
-    row2.addSpacing(20)
     # v4.112 UI 美化：模式二选一分段钮（剧情短片 / 本人形象口播）。
     # portrait 改用 QRadioButton，isChecked()/setChecked() 接口与 QCheckBox 一致，
     # 下游读取点（L1087/L1921/L2057）语义零变化。
@@ -769,12 +762,12 @@ def build_director_panel(app):
     # 两枚 QRadioButton 同父（mode_seg）默认互斥，无需手动联动；
     # 默认态在布局挂载后统一设置（挂载前 setChecked 会被父级互斥组重置）
     app.director_mode_film.setChecked(True)
-    row2.addWidget(mode_seg)
-    mode_hint = QLabel("模式")
-    mode_hint.setStyleSheet(label_micro())
-    row2.addWidget(mode_hint)
+    row2.addWidget(_field("生成模式", mode_seg), 1)
+    pl.addLayout(row2)
 
-    row2.addSpacing(14)
+    # --- 第三行：常用内容选项；增强项折叠后按网格展开 ---
+    option_row = QHBoxLayout()
+    option_row.setSpacing(12)
     # 内容/增强项 → 圆角芯片
     app.director_relay = QCheckBox("尾帧接力")
     app.director_relay.setChecked(True)
@@ -798,6 +791,8 @@ def build_director_panel(app):
         "关闭后退回旧的单张关键帧驱动链路（一致性变差，但出图更快）。")
     app.director_dialogue.setToolTip("让画面人物开口说台词（口播模式恒开，无需勾选）")
     app.director_dialogue.setStyleSheet(_chip_style())
+    option_row.addWidget(app.director_dialogue)
+    app.director_inputs.append(app.director_dialogue)
     # v4.132 Prompt 预审：生成关键帧/视频前先给可编辑草稿，确认后才烧钱。
     # 不进 director_inputs —— 开拍后仍要能开（它在每步采用时才用得上）。
     app.director_preview = QCheckBox("Prompt 预审")
@@ -811,22 +806,23 @@ def build_director_panel(app):
         "尾帧接力、烧录字幕、质检、多参考图。默认仍按推荐项勾好，这里只是先收起来。")
     app.director_more_opts.setStyleSheet(_chip_style())
     adv = QWidget()
-    adv_lay = QHBoxLayout(adv)
+    adv_lay = QGridLayout(adv)
     adv_lay.setContentsMargins(0, 0, 0, 0)
-    adv_lay.setSpacing(8)
-    for c in (app.director_relay, app.director_subtitle, app.director_vision_review,
-              app.director_multiref):
+    adv_lay.setHorizontalSpacing(12)
+    adv_lay.setVerticalSpacing(6)
+    for i, c in enumerate((app.director_relay, app.director_subtitle,
+                           app.director_vision_review, app.director_multiref)):
         c.setStyleSheet(_chip_style())
-        adv_lay.addWidget(c)
+        adv_lay.addWidget(c, i // 2, i % 2)
         app.director_inputs.append(c)
     adv.setVisible(False)
     app.director_more_opts.toggled.connect(adv.setVisible)
-    row2.addWidget(app.director_more_opts)
-    row2.addWidget(adv)
     app.director_preview.setStyleSheet(_chip_style())
-    row2.addWidget(app.director_preview)
-    row2.addStretch(1)
-    pl.addLayout(row2)
+    option_row.addWidget(app.director_preview)
+    option_row.addWidget(app.director_more_opts)
+    option_row.addStretch(1)
+    pl.addLayout(option_row)
+    pl.addWidget(adv)
 
     # --- 2.5 行：模式/内容开关灰字说明 ---
     app.director_mode_hint = QLabel(
@@ -883,6 +879,7 @@ def build_director_panel(app):
     app.director_reset.setStyleSheet(_btn_style())
     app.director_reset.clicked.connect(lambda: _director_reset(app))
     act.addWidget(app.director_reset)
+    act.addStretch(1)
     # v4.132 专业导演台：项目制作规格（Flova「文档区」同款）
     app.director_spec_btn = QPushButton("项目设定")
     app.director_spec_btn.setFixedHeight(38)
@@ -902,8 +899,6 @@ def build_director_panel(app):
                                       "标注各素材挂在哪一镜，可预览与设为参考图。")
     app.director_media_btn.clicked.connect(lambda: _open_media_library(app))
     act.addWidget(app.director_media_btn)
-    act.addStretch(1)
-    lay.addLayout(act)
     app.director_status = QLabel("")
     app.director_status.setStyleSheet(label_second())
     lay.addWidget(app.director_status)
@@ -1170,6 +1165,8 @@ def build_director_panel(app):
 
     # 页头与正文已由共享骨架挂到 page；底部导演对话保持常驻。
     outer = page.layout()
+    # v4.347.0：主操作行常驻滚动区外，参数区分行增高后按钮不被 chatbar 挤出视口。
+    outer.insertLayout(1, act)
 
     # v4.107：导演台底部常驻「导演对话」条——独立会话，主对话框零交集。
     # 局部懒导入，避免 director_chat → agent → ui 的循环依赖在模块加载期炸。

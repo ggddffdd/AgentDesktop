@@ -1763,19 +1763,27 @@ class LegionWindow(QWidget):
     # ---- UI 骨架 ----
     def _build_ui(self):
         root = QHBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(16)
 
         # 左栏：项目列表
         left = QWidget()
-        left.setFixedWidth(250)
+        left.setObjectName("legionProjectPane")
+        left.setStyleSheet(
+            f"QWidget#legionProjectPane{{background:{THEME['card']};"
+            f"border:1px solid {THEME['border']};border-radius:12px;}}")
+        left.setFixedWidth(240)
         lv = QVBoxLayout(left)
-        lv.addWidget(QLabel("项目（可并存）"))
+        lv.setContentsMargins(12, 12, 12, 12)
+        lv.setSpacing(8)
+        project_title = QLabel("项目列表 · 可并存")
+        project_title.setStyleSheet(f"font-size:{THEME['font_input']};font-weight:600;")
+        lv.addWidget(project_title)
         self.proj_list = QListWidget()
         self.proj_list.currentItemChanged.connect(self._on_select_project)
         lv.addWidget(self.proj_list, 1)
         # v4.247.0：左栏按钮全部对话化（组队/装技能/项目管理都在对话里说），只留项目列表
-        hint = QLabel("在右侧对话里说需求即可：\n"
-                      "组队：组个团队做X\n"
-                      "管理：项目信息 / 复制项目 / 补录数据 / 清记忆 / 上次报告")
+        hint = QLabel("组队与项目管理可直接在右侧聊天中描述。")
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{THEME['faint']};font-size:12px;padding:4px 2px;")
         lv.addWidget(hint)
@@ -1791,22 +1799,28 @@ class LegionWindow(QWidget):
         rv.addWidget(self.head)
         rv.addWidget(self.sub)
 
+        wave_head = QHBoxLayout()
+        wave_title = QLabel("流程波次")
+        wave_title.setStyleSheet(f"font-size:{THEME['font_input']};font-weight:600;")
+        wave_head.addWidget(wave_title)
+        wave_head.addStretch(1)
+        b_wave = QPushButton("＋ 添加波次")
+        b_wave.clicked.connect(self._add_wave)
+        wave_head.addWidget(b_wave)
+        rv.addLayout(wave_head)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.waves_host = QWidget()
         self.waves_lay = QVBoxLayout(self.waves_host)
+        self.waves_lay.setContentsMargins(8, 8, 8, 8)
+        self.waves_lay.setSpacing(10)
         self.scroll.setWidget(self.waves_host)
         rv.addWidget(self.scroll, 1)
 
         # 成员行的技能摘要：slug → "emoji name"，按需缓存（一次扫描复用多次）
         self._skill_cache = {}
-
-        row_w = QHBoxLayout()
-        b_wave = QPushButton("+ 添加波次")
-        b_wave.clicked.connect(self._add_wave)
-        row_w.addWidget(b_wave)
-        row_w.addStretch(1)
-        rv.addLayout(row_w)
 
         run_box = QGroupBox("启动军团")
         rb = QVBoxLayout(run_box)

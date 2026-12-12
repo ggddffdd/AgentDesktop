@@ -305,9 +305,16 @@ def build_automation_panel(app):
     new_btn.clicked.connect(lambda: _open_edit(app, None))
     app.auto_new_btn = new_btn
 
+    summary = QLabel("")
+    summary.setStyleSheet(label_second())
+    summary.setVisible(False)
+    lay.addWidget(summary)
+    app.auto_summary = summary
+
     # 列表滚动区
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     scroll.setStyleSheet(scroll_transparent())
     container = QWidget()
     container.setStyleSheet("background:transparent;")
@@ -373,6 +380,10 @@ def _refresh_list(app):
             w.deleteLater()
 
     tasks = st.list_all()
+    if getattr(app, "auto_summary", None) is not None:
+        enabled = sum(1 for task in tasks if task.get("enabled", True))
+        app.auto_summary.setText(f"共 {len(tasks)} 个任务 · 已启用 {enabled} 个")
+        app.auto_summary.setVisible(bool(tasks))
     # 空态已有居中的新建按钮，页头入口此时隐藏，避免同一屏重复两个主操作。
     if getattr(app, "auto_new_btn", None) is not None:
         app.auto_new_btn.setVisible(bool(tasks))
