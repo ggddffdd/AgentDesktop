@@ -345,6 +345,14 @@ if os.path.isfile(FIXTURE):
         }),
     }
 
+    # v4.346.0：删除侧栏重复搜索框 —— QLineEdit:focus 样式块净减少 1。
+    # 反向判据 B1b 禁止空条目：若搜索框样式仍在，此登记变未消耗触发 B1c 红。
+    KNOWN_MIGRATIONS_346 = {
+        "ui.py": collections.Counter({
+            ('', '{"QLineEdit": "focus"}'): 1,
+        }),
+    }
+
     KNOWN_ADDITIONS = {
         "automation_panel.py": collections.Counter({
             ("QCheckBox", '{"color": "#202124", "font-size": "13px"}'): 2,
@@ -466,13 +474,10 @@ if os.path.isfile(FIXTURE):
             # v4.301 工具页旧副标题撤下后，这条透明灰字的净新增由 2 调整为 1。
             ('', '{"background": "transparent", "color": "#5F6368", "font-size": "12px"}'): 1,
             ('', '{"background": "transparent", "color": "#6B7280", "font-size": "12px", "font-weight": "600"}'): 1,
-            ('', '{"background": "transparent", "color": "#6B7280", "font-size": "12px", "padding": "12px"}'): 1,
             ('', '{"background": "transparent", "color": "#6B7280", "font-size": "12px", "padding-left": "12px", "padding-top": "2px"}'): 1,
             ('', '{"color": "#202124", "font-size": "32px", "font-weight": "700", "letter-spacing": "-0.5px", "line-height": "1.3"}'): 1,
             ('QFrame#welcomeQuickBox', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "16px"}'): 1,
-            ('QLineEdit', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "8px", "color": "#202124", "font-size": "12px", "padding": "0 10px"}'): 1,
             ('QLineEdit', '{"background": "transparent", "border": "none", "color": "#202124", "font-size": "15px", "padding": "10px 0"}'): 1,
-            ('QLineEdit:focus', '{"border-color": "#1A73E8"}'): 1,
             ('QPushButton', '{"background": "#1A73E8", "border": "none", "border-radius": "10px", "color": "#FFFFFF", "font-size": "13px", "font-weight": "600"}'): 1,
             ('QPushButton', '{"background": "#F1F3F4", "border": "none", "border-radius": "8px", "color": "#5F6368", "font-size": "12px", "padding": "0 12px"}'): 1,
             ('QPushButton', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB", "border-radius": "10px", "text-align": "left"}'): 1,
@@ -524,7 +529,8 @@ if os.path.isfile(FIXTURE):
                  + KNOWN_MIGRATIONS_299.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_300.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_301.get(fn, collections.Counter())
-                 + KNOWN_MIGRATIONS_344.get(fn, collections.Counter()))
+                 + KNOWN_MIGRATIONS_344.get(fn, collections.Counter())
+                 + KNOWN_MIGRATIONS_346.get(fn, collections.Counter()))
         # known_add 通道：既吸收「同词条 +1 实例」，也吸收 v4.216 搬入侧（新文件词条）
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())

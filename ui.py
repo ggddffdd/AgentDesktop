@@ -3750,10 +3750,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         scroll.setWidget(scroll_content)
         wl.addWidget(scroll)
 
-    def _filter_sidebar_sessions(self, _text=""):
-        """侧栏搜索只过滤用户会话，不改当前会话，也不触发页面跳转。"""
-        self._refresh_recent_on_welcome()
-
     def _refresh_recent_on_welcome(self):
         """刷新侧栏最近会话（方法名保留，兼容既有调用与空态判据）。"""
         from theme_qss import label_body, label_micro
@@ -3766,21 +3762,13 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             if w:
                 w.deleteLater()
 
-        query = self.sidebar_session_search.text().strip() if hasattr(
-            self, "sidebar_session_search") else ""
-        sessions = [s for s in self.store.all_sorted(query=query)
+        sessions = [s for s in self.store.all_sorted()
                     if not str(s.sid).startswith(automation.SESSION_SID_PREFIX)][:3]
         if not sessions:
-            if query:
-                empty = QLabel("没有匹配的对话")
-                empty.setAlignment(Qt.AlignCenter)
-                empty.setStyleSheet(label_micro() + "padding:12px;background:transparent;")
-                layout.addWidget(empty)
-            else:
-                layout.addWidget(empty_state(
-                    "还没有对话",
-                    hint="点击下方开始你的第一条对话",
-                    action="新建对话", on_action=self._new_session, icon="对话"))
+            layout.addWidget(empty_state(
+                "还没有对话",
+                hint="点击「新对话」开始你的第一条对话",
+                action="新建对话", on_action=self._new_session, icon="对话"))
             return
 
         for s in sessions:
@@ -3844,7 +3832,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
     # ============ 侧边栏（新对话 + 会话 + 导航）============
     def _build_sidebar(self):
-        """侧栏：Logo + 新对话 + 会话搜索/列表 + 功能导航 + 用户区。"""
+        """侧栏：Logo + 新对话 + 最近会话 + 功能导航 + 用户区。"""
         from theme_qss import label_body, label_micro, scroll_transparent
         self.sidebar = QWidget()
         self.sidebar.setFixedWidth(NAV_EXPANDED_W)
@@ -3884,18 +3872,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             f"QPushButton:hover{{background:{THEME['accent_hover']};}}")
         self.sidebar_new_btn.clicked.connect(self._new_session)
         sb.addWidget(self.sidebar_new_btn)
-
-        self.sidebar_session_search = QLineEdit()
-        self.sidebar_session_search.setFixedHeight(34)
-        self.sidebar_session_search.setPlaceholderText("搜索对话…")
-        self.sidebar_session_search.setClearButtonEnabled(True)
-        self.sidebar_session_search.setStyleSheet(
-            f"QLineEdit{{background:{THEME['card']};border:1px solid {THEME['border']};"
-            f"border-radius:8px;padding:0 10px;color:{THEME['text']};"
-            f"font-size:{THEME['font_second']};}}"
-            f"QLineEdit:focus{{border-color:{THEME['accent']};}}")
-        self.sidebar_session_search.textChanged.connect(self._filter_sidebar_sessions)
-        sb.addWidget(self.sidebar_session_search)
+        sb.addSpacing(8)
 
         self.sidebar_recent_header = QWidget()
         recent_head = QHBoxLayout(self.sidebar_recent_header)
@@ -4136,8 +4113,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 self._sidebar_logo_name.setVisible(not collapsed)
             if getattr(self, "sidebar_new_btn", None) is not None:
                 self.sidebar_new_btn.setText("＋" if collapsed else "＋ 新对话")
-            for _w in (getattr(self, "sidebar_session_search", None),
-                       getattr(self, "sidebar_recent_header", None),
+            for _w in (getattr(self, "sidebar_recent_header", None),
                        getattr(self, "sidebar_session_container", None)):
                 if _w is not None:
                     _w.setVisible(not collapsed)

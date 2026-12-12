@@ -53,25 +53,23 @@ CARD = fn_seg(UI, "_on_welcome_card")
 CHAT = fn_seg(UI, "_build_chat_page")
 REFRESH = fn_seg(SM, "_refresh_session_combo")
 
-print("== A. 侧栏：新对话 + 搜索 + 最近会话 + 管理 ==")
+print("== A. 侧栏：新对话 + 最近会话 + 管理 ==")
 check("A1 侧栏有完整文案的新对话按钮", 'self.sidebar_new_btn = QPushButton("＋ 新对话")' in SIDEBAR)
 check("A2 新对话按钮复用 _new_session", "sidebar_new_btn.clicked.connect(self._new_session)" in SIDEBAR)
-check("A3 侧栏有会话搜索框", "self.sidebar_session_search = QLineEdit()" in SIDEBAR
-      and "搜索对话" in SIDEBAR)
-check("A4 搜索输入接过滤方法", "sidebar_session_search.textChanged.connect" in SIDEBAR
-      and "_filter_sidebar_sessions" in SIDEBAR)
+check("A3 侧栏不重复放会话搜索框", "sidebar_session_search" not in UI
+      and "搜索对话…" not in SIDEBAR)
 check("A5 侧栏有独立会话列表容器", "self.sidebar_session_container = QWidget()" in SIDEBAR)
 check("A6 最近会话渲染到侧栏而非欢迎页卡片墙", "sidebar_session_layout" in RECENT)
 check("A7 当前会话也保留在侧栏列表（可看到选中态）",
       "s.sid != self.store.active_sid" not in RECENT)
 check("A8 自动化专属会话不进用户会话列表", "SESSION_SID_PREFIX" in RECENT)
-check("A9 会话搜索委托 all_sorted(query)", "all_sorted(query" in RECENT)
+check("A9 最近会话直接使用未过滤的会话列表", "self.store.all_sorted()" in RECENT
+      and "query=" not in RECENT)
 check("A10 有会话右键管理入口", "def _open_sidebar_session_menu" in UI
       and "customContextMenuRequested" in RECENT)
 check("A11 管理菜单含重命名/置顶/删除", all(x in fn_seg(UI, "_open_sidebar_session_menu")
       for x in ("重命名", "置顶", "删除")))
-check("A12 折叠侧栏会隐藏搜索和会话区", "sidebar_session_search" in fn_seg(UI, "_set_sidebar_collapsed")
-      and "sidebar_session_container" in fn_seg(UI, "_set_sidebar_collapsed"))
+check("A12 折叠侧栏会隐藏最近会话区", "sidebar_session_container" in fn_seg(UI, "_set_sidebar_collapsed"))
 
 print("== B. 侧栏导航：轻选中态而非粗胶囊 ==")
 NAVSTYLE = fn_seg(UI, "_update_nav_styles")

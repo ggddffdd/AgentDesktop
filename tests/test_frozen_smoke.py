@@ -450,12 +450,14 @@ def main():
                # v4.300.0：侧栏会话管理 + 新欢迎页真的进包。
                # 五个标记均已双向验过：当前 exe 常量表存在、v4.299.0 旧 exe 缺失。
                # 旧「输入你的需求，回车直接开始」已随新欢迎页删除，改钉搜索空态新文案。
-               "_filter_sidebar_sessions", "_open_sidebar_session_menu",
-               "welcomeQuickBox", "输入你的需求，或拖入文件…", "没有匹配的对话",
+               "_open_sidebar_session_menu",
+               "welcomeQuickBox", "输入你的需求，或拖入文件…",
                # v4.301.0：七页共享骨架与设置去重复标题。
                "build_workspace_shell", "workspace_card", "模型与连接",
                # v4.302.0：工具意图引起的 required 只在本轮首步生效（旧包缺失）。
-               "_tool_intent_required"],
+               "_tool_intent_required",
+               # v4.346.0：删侧栏重复搜索框后的空态新文案（旧 exe OLD_MISS 实证）。
+               "点击「新对话」开始你的第一条对话"],
         # v4.299.0：自定义头像模块的新字面量（旧包无此模块，全为 USE）。
         "ui_avatar": ["AvatarLabel", "avatar_pixmap", "set_custom_avatar",
                       "clear_custom_avatar", "default_avatar_pixmap",

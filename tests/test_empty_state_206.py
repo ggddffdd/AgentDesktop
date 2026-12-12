@@ -188,7 +188,7 @@ def method_src(name, fname):
 
 welcome_src = method_src("ui.py", "_refresh_recent_on_welcome") or ""
 for frag in ('empty_state(', '"还没有对话"',
-             'hint="点击下方开始你的第一条对话"',
+             'hint="点击「新对话」开始你的第一条对话"',
              'action="新建对话"', 'icon="对话"'):
     check(f"C4 会话空态保留 {frag}", frag in welcome_src)
 

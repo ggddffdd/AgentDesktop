@@ -104,8 +104,9 @@ _refresh_recent = (_ui_s.split("def _refresh_recent_on_welcome(", 1)[1]
 check("A1 侧栏不再排除当前激活会话（当前项要保留并显示选中态）",
       "s.sid != self.store.active_sid" not in _refresh_recent
       and "active = sid == self.store.active_sid" in _refresh_recent)
-check("A2 数据来自真实查询且只滤掉自动化内部会话",
-      "self.store.all_sorted(query=query)" in _refresh_recent
+check("A2 数据来自真实全量查询且只滤掉自动化内部会话",
+      "self.store.all_sorted()" in _refresh_recent
+      and "query=" not in _refresh_recent
       and "automation.SESSION_SID_PREFIX" in _refresh_recent)
 
 _blk_true_empty = _call_block(_refresh_recent, "还没有对话")
@@ -119,9 +120,10 @@ check("A5 真空分支仍说「还没有对话」并给「新建对话」按钮"
 check("A6 真空分支的新建动作真实连接到 _new_session",
       _blk_true_empty and "on_action=self._new_session" in _blk_true_empty,
       _blk_true_empty[:100])
-check("A7 搜索无结果有独立文案，不冒充「还没有对话」",
-      'QLabel("没有匹配的对话")' in _refresh_recent
-      and "if query:" in _refresh_recent)
+check("A7 侧栏无重复搜索框，搜索伪空态已移除（空态不说谎）",
+      "sidebar_session_search" not in _ui_s
+      and "if query:" not in _refresh_recent
+      and 'QLabel("没有匹配的对话")' not in _refresh_recent)
 
 # 「全部」必须是真的 QPushButton，不能退回只有 mousePressEvent 的装饰文字。
 _lines = _ui_s.split("\n")
@@ -137,9 +139,9 @@ check("A8b 「全部」设了手型光标（可点有视觉暗示）",
 check("A9 空态分支 return 后才进入会话行渲染（互斥，不会同时挂两套内容）",
       bool(re.search(r"if not sessions:[\s\S]{0,900}?return[\s\S]{0,100}?for s in sessions:",
                      _refresh_recent)))
-check("A10 搜索词来自侧栏搜索框并传给刷新链",
-      "self.sidebar_session_search.text().strip()" in _refresh_recent
-      and "textChanged.connect(self._filter_sidebar_sessions)" in _ui_s)
+check("A10 侧栏最近会话不依赖重复搜索框",
+      "self.store.all_sorted()" in _refresh_recent
+      and "sidebar_session_search" not in _ui_s)
 
 # ------------------------------------------------- B P2-3 军团 0 波（legion_ui.py）
 print("\n--- B P2-3 军团删光最后一波后整片空白 ---")
