@@ -426,7 +426,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # 统一冒泡到 ChatWindow.dragEnterEvent/dropEvent 处理。
         self.setAcceptDrops(True)
         self._fit_window_to_screen()
-        self.setMinimumSize(480, 520)  # 允许缩得更小，但避免窗口碎成不可用
+        self.setMinimumSize(960, 520)  # v4.353.0：宽 960 兜底（<1100 侧栏自动折叠接管）
         self.setWindowFlags(Qt.FramelessWindowHint)
         # v4.122.1：不再在 _init_ui 阶段贴圆角——此时 winId() 会强制创建原生句柄，
         # 全局样式
@@ -615,6 +615,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         QApplication.instance().installNativeEventFilter(self._edge_filter)
 
         self._mount_toast()
+        self._install_keyboard_shortcuts()   # v4.353.0：Ctrl+数字切导航 / Ctrl+K 搜索
 
     def _mount_toast(self):
         """v4.205.0：toast 挂载点（DESIGN.md §11）—— 轻量非模态反馈。
@@ -1329,6 +1330,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             if key == Qt.Key_Escape:
                 self.search_box.clear()
                 self._search_in_chat()
+                # v4.353.0：清空后焦点还给当前可见输入框（欢迎页 vs 对话页）
+                (self.welcome_input if self.welcome_input.isVisible() else self.input_box).setFocus()
                 return True
         return super().eventFilter(obj, event)
 

@@ -4,7 +4,7 @@
 
 技术栈：**Python + PySide6 + OpenAI 兼容 API + Chroma 向量库**，配合 pyautogui / pywinauto 做系统与软件自动化。免费可跑、代码可改可练手。
 
-> 当前版本 **v4.352.0**。本项目由个人桌面助手迭代而来，经脱敏后以源码可获得（Source Available，禁止商用）方式公开，供学习参考与二次开发。许可见 [LICENSE](LICENSE)。
+> 当前版本 **v4.353.0**。本项目由个人桌面助手迭代而来，经脱敏后以源码可获得（Source Available，禁止商用）方式公开，供学习参考与二次开发。许可见 [LICENSE](LICENSE)。
 >
 > 版本变更与发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -85,6 +85,8 @@ python main.py
 | 技能管理器 | `Ctrl + Alt + S` |
 | 工作流模板 | `Ctrl + Alt + W` |
 | 发送消息 | `Enter`（`Shift + Enter` 换行） |
+| 切换导航页（对话/编排/军团/…/设置，共 10 页） | `Ctrl+1` … `Ctrl+9`、`Ctrl+0` |
+| 聚焦顶栏搜索框 | `Ctrl+K`（框内 `Esc` 清空并返回输入框） |
 
 - 关窗口不退出，缩回系统托盘；托盘右键 → 退出 才真正关闭。
 - 对话自动保存到 `~/Documents/小臭玩AI/`，下次打开自动恢复。

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """ui_focus_host.py —— ChatWindow 专注对话控件接线（v4.264.0 从 ui.py 拆出）
 
-人话三档、会话信任徽章、工具进度条、产物打开。纯逻辑在 ui_focus.py。
+人话三档、会话信任徽章、工具进度条、产物打开、键盘快捷键（v4.353.0）。纯逻辑在 ui_focus.py。
 ChatWindow(FocusChromeMixin, ChatAuditMixin, QMainWindow) 继承接入；
 self.cfg / self.permission_engine / self.chat_view 仍由 ChatWindow 提供。
 """
@@ -394,3 +394,25 @@ class FocusChromeMixin:
             except Exception:
                 pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    # v4.353.0：键盘可达性——Ctrl+1..9/0 直切导航（顺序 == nav_defs），Ctrl+K 聚焦搜索框。
+    def _install_keyboard_shortcuts(self):
+        """快捷键 WindowShortcut 上下文；parent=self 随窗口销毁，不用手动清。"""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QKeySequence, QShortcut
+        self._nav_shortcuts = []
+        for i in range(len(self.nav_buttons)):
+            sc = QShortcut(QKeySequence("Ctrl+%d" % ((i + 1) % 10)), self)
+            sc.setContext(Qt.WindowShortcut)
+            sc.activated.connect(lambda idx=i: self._switch_nav(idx))
+            self._nav_shortcuts.append(sc)
+        sck = QShortcut(QKeySequence("Ctrl+K"), self)
+        sck.setContext(Qt.WindowShortcut)
+        sck.activated.connect(self._focus_search_box)
+        self._nav_shortcuts.append(sck)
+
+    def _focus_search_box(self):
+        sb = getattr(self, "search_box", None)
+        if sb is not None:
+            sb.setFocus()
+            sb.selectAll()

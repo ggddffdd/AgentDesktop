@@ -820,21 +820,20 @@ flags 非 int（扰动成 tuple）时判 FAIL 不崩），B 层 3 条钉源码�
 
 ## 9. Agent Prompt Guide（给 AI 改 UI 的快速约束）
 
+> 最后同步：v4.353.0（与 §3.2.1 / §5.1 逐字一致；今后改 §3/§5 必须同步本节）。
+
 > 当让 AI agent（含 WorkBuddy 自身）修改小臭 UI 时，把下面这段作为 prompt 前缀注入：
 
 ```
 你是小臭玩AI（PySide6 桌面端）的 UI 改造助手。视觉规则见仓库根 DESIGN.md，必须严格遵守：
 1. 颜色只从 ui.py 的 THEME 字典取 key，绝不写裸 hex。
-2. 圆角只用 6/8/10px 三档；间距只用 4/8/12/16/20px。
-3. 字体族 "Microsoft YaHei", system-ui, sans-serif；字号 11/12/13/15/16px。
+2. 圆角只用 6/8/10px 三档；间距只用 4/8/12/16/20/24px 六档。
+3. 字体族 "Microsoft YaHei", system-ui, sans-serif；任何可见文字字号不低于 12px。
 4. 状态色仅 danger(#EA4335)/ok(#34A853)/warn(#FBBC04)；品牌色仅 accent(#1A73E8)/accent2(#A142F4)。
 5. 当前为浅色基底（bg #F7F8FC，surface #FFFFFF），不要改成深色。
 6. 不要引入 qt_material；不要加重阴影。
 7. 改动后自检：是否引用了 THEME key？是否守住三档圆角？中文文案是否清晰？
 ```
-
-> ⚠️ §9 第 2/3 条已过期：间距现在是**六档 4/8/12/16/20/24**（见 §5.1），
-> 字号**下限是 12px**（11px 已废弃，见 §3.2.1）。注入 prompt 前先按现行口径改。
 
 ---
 
