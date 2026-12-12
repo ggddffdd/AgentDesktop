@@ -32,6 +32,14 @@ import uuid
 import ui_focus
 from theme_tokens import THEME
 
+
+class _QueuedSend(str):
+    """保持旧队列的字符串比较语义，同时携带排队图片路径。"""
+    def __new__(cls, text, images=None):
+        obj = super().__new__(cls, str(text or ""))
+        obj.images = list(images or [])
+        return obj
+
 # ---- 消息标记（附加字段，不动原有 role/content，历史消息无字段即走旧渲染）----
 TASK_KEY = "task_id"          # 所属任务轮次
 FINAL_KEY = "task_final"      # 本轮最终答复（只有它能留在正式气泡层）
@@ -666,12 +674,14 @@ class TaskContainerMixin:
         if not getattr(self, "_agent_active", False):
             return False
         text = self.input_box.toPlainText().strip()
-        if not text:
+        images = list(getattr(self.input_box, "get_images", lambda: [])() or [])
+        if not text and not images:
             return False
         bar = getattr(self, "_pending_bar", None)
         if bar is None:
             return False
         self._pending_send_text = text
+        self._pending_send_images = images
         self._pending_label.setText(
             "当前任务还在跑，「%s」要：" % brief_label(text, 22))
         bar.setVisible(True)
@@ -683,7 +693,12 @@ class TaskContainerMixin:
         if bar is not None:
             bar.setVisible(False)
         self._pending_send_text = ""
+        self._pending_send_images = []
         if clear_input:
+            try:
+                self.input_box.clear_images()
+            except Exception:
+                pass
             self.input_box.clear()
             self._on_input_changed()
 
@@ -695,7 +710,8 @@ class TaskContainerMixin:
         queue = getattr(self, "_queued_sends", None)
         if queue is None:
             queue = self._queued_sends = []
-        queue.append(text)
+        queue.append(_QueuedSend(
+            text, getattr(self, "_pending_send_images", []) or []))
         self._hide_pending_bar(clear_input=True)
         self.status_label.setText(
             f"已排队 {len(queue)} 条，当前任务结束后自动发送")
@@ -703,6 +719,7 @@ class TaskContainerMixin:
 
     def _on_supplement_send(self):
         text = getattr(self, "_pending_send_text", "") or ""
+        images = list(getattr(self, "_pending_send_images", []) or [])
         if not text:
             self._hide_pending_bar()
             return
@@ -710,7 +727,8 @@ class TaskContainerMixin:
         injected = False
         try:
             running = getattr(worker, "isRunning", lambda: True)()
-            if (worker is not None and running
+            if (not getattr(self, "_pending_send_images", [])
+                    and worker is not None and running
                     and hasattr(worker, "inject_note")):
                 injected = bool(worker.inject_note(text))
         except Exception:
@@ -729,8 +747,11 @@ class TaskContainerMixin:
             queue = getattr(self, "_queued_sends", None)
             if queue is None:
                 queue = self._queued_sends = []
-            queue.append(text)
-            self.status_label.setText("当前任务无法补充，已改为排队发送")
+            queue.append(_QueuedSend(text, images))
+            if images:
+                self.status_label.setText("带图片的消息无法补充当前任务，已改为排队发送")
+            else:
+                self.status_label.setText("当前任务无法补充，已改为排队发送")
 
     def _on_cancel_pending(self):
         self._hide_pending_bar()
@@ -741,18 +762,27 @@ class TaskContainerMixin:
         queue = getattr(self, "_queued_sends", None) or []
         if not queue or getattr(self, "_busy", False):
             return
-        text = queue.pop(0)
-        if not text:
+        item = queue.pop(0)
+        if not item:
             return
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(120, lambda t=text: self._send_queued_text(t))
+        QTimer.singleShot(120, lambda queued=item: self._send_queued_text(queued))
 
-    def _send_queued_text(self, text):
+    def _send_queued_text(self, item):
         if getattr(self, "_busy", False):
             # 又忙起来了 → 放回队首，等下一次收口
-            self._queued_sends.insert(0, text)
+            self._queued_sends.insert(0, item)
             return
+        if isinstance(item, _QueuedSend):
+            text, images = str(item), item.images
+        elif isinstance(item, dict):  # 兼容其他调用方已写入的结构化队列项
+            text = str(item.get("text", "") or "")
+            images = item.get("images", []) or []
+        else:  # 兼容本次运行中由旧版路径写入的纯文本队列项
+            text, images = str(item or ""), []
         self.input_box.setPlainText(text)
+        if images:
+            self.input_box.restore_images(images)
         self.send()
         self.status_label.setText("已发送排队消息")
 

@@ -626,7 +626,8 @@ class MultiLineInput(QTextEdit):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFixedHeight(38)
         self.textChanged.connect(self.adjust_height)
-        self.image_files = []
+        self._pasted_image_paths = {}
+        self._next_pasted_image_id = 0
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
@@ -654,20 +655,57 @@ class MultiLineInput(QTextEdit):
                 # （v4.164.0 已统一归口到 WORKSPACE_DIR，此处是当时漏改的残留）。
                 tmp_dir = Path(ensure_workspace("temp", "images"))
                 img_path = tmp_dir / f"paste_{ts}.png"
-                image.save(str(img_path))
-                self.image_files.append(str(img_path))
-                # Show placeholder text so user knows image was captured
+                try:
+                    saved = bool(image.save(str(img_path), "PNG"))
+                except Exception:
+                    saved = False
                 cursor = self.textCursor()
-                cursor.insertText("[\u56fe\u7247\u5df2\u7c98\u8d34 " + str(len(self.image_files)) + "]")
+                if not saved:
+                    cursor.insertText("[图片粘贴失败：无法保存图片到工作区]")
+                    self.textChanged.emit()
+                    return
+                self._next_pasted_image_id += 1
+                image_id = self._next_pasted_image_id
+                self._pasted_image_paths[image_id] = str(img_path)
+                # 唯一编号将可见标记与图片路径绑定；用户删掉标记即不再发送该图。
+                cursor.insertText(f"[图片已粘贴 {image_id}]")
                 self.textChanged.emit()
         else:
             super().insertFromMimeData(source)
 
     def get_images(self):
-        return self.image_files
+        import re
+        text = self.toPlainText()
+        ids = [int(x) for x in re.findall(r"\[图片已粘贴 (\d+)\]", text)]
+        return [self._pasted_image_paths[i] for i in ids
+                if i in self._pasted_image_paths]
+
+    @property
+    def image_files(self):
+        """兼容旧调用方；只暴露仍有可见标记的图片。"""
+        return self.get_images()
+
+    def restore_images(self, paths):
+        """恢复排队消息里的图片路径，并在输入文字末尾重建可见标记。"""
+        candidates = [str(p) for p in (paths or []) if p]
+        if not candidates:
+            return
+        import re
+        text = re.sub(r"\[图片已粘贴 \d+\]", "", self.toPlainText()).rstrip()
+        markers = []
+        for path in candidates:
+            if not Path(path).is_file():
+                markers.append(f"[图片附件已失效：{Path(path).name}，请重新添加]")
+                continue
+            self._next_pasted_image_id += 1
+            image_id = self._next_pasted_image_id
+            self._pasted_image_paths[image_id] = path
+            markers.append(f"[图片已粘贴 {image_id}]")
+        suffix = "\n".join(markers)
+        self.setPlainText(text + ("\n" if text else "") + suffix)
 
     def clear_images(self):
-        self.image_files = []
+        self._pasted_image_paths.clear()
 class SessionManagerDialog(QDialog):
     """v4.79：会话管理——置顶 / 分组 / 批量删除 / 筛选。"""
 
