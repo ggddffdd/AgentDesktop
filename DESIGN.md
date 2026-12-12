@@ -190,6 +190,23 @@
   - hover → `secondary_btn_hover` `#F1F3F4`；pressed → `secondary_btn_press` `#E8EAED`
 - **图标按钮**：`background:transparent; border:none; font-size:16px; font-weight:600; border-radius:6px;`
 
+#### 4.1.1 hover 反馈只改一个属性（v4.355.0）
+
+**同一时刻最多只变一个视觉属性。** 边框色和背景色一起跳，观感不是"渐变"而是
+"整块变色 + 闪一下"——因为两者是硬切，没有补间。项目按 §11.7-B 不引入
+`QPropertyAnimation`，所以"多属性同时硬切"这个反模式没有缓解手段，只能从源头限死。
+
+- **卡片 / 容器**（欢迎页快捷卡、白卡、可点区块）→ **只改 `border-color`**，底色不动。
+  - 反例：`欢迎卡` 曾在 `:hover` 里同时写 `border-color:accent` + `background:card_blue_bg`，
+    `#FFFFFF` 直接跳到 `rgba(26,115,232,0.08)` 铺一层蓝膜，视觉跳动明显。v4.355.0 已去掉背景那半。
+- **列表行 / 菜单项**（无边框，靠底色区分）→ **只改 `background`**，这是既有做法，不用改。
+- **主按钮**（实心色块）→ **只改 `background`**（`accent` → `accent_hover`），不动边框。
+- 判据：`tests/test_card_hover_355.py` 锁住欢迎卡这一条；新增卡片类 hover 时照此口径写。
+
+**为什么不是加过渡动画解决**：`QGraphicsOpacityEffect + QTimer` 那套（§11.7-B）只适合整体显隐，
+用在"边框色渐变"上需要逐帧重设整份 QSS，每帧触发一次全量样式重算，代价远大于收益。
+减少同时变化的属性数量，是零成本且和现有决策不冲突的解法。
+
 ### 4.2 输入控件（QLineEdit / QTextEdit / QComboBox）
 
 - `border:1px solid border; border-radius:8px; padding:8px 10px; font-size:13px; color:text;`

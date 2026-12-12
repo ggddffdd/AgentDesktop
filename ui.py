@@ -3770,11 +3770,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             _ic = QColor(card_icon_color)
             chip_bg = (f"rgba({_ic.red()},{_ic.green()},{_ic.blue()},0.12)"
                        if _ic.isValid() else THEME["card_blue_bg"])
+            # v4.355.0：hover 只改边框色，不动背景 —— 两个属性同时跳会闪
             card.setStyleSheet(
                 f"QPushButton{{background:{THEME['card']};"
                 f"border:1px solid {THEME['border']};border-radius:10px;text-align:left;}}"
-                f"QPushButton:hover{{border-color:{THEME['accent']};"
-                f"background:{THEME['card_blue_bg']};}}")
+                f"QPushButton:hover{{border-color:{THEME['accent']};}}")
 
             card_lay = QHBoxLayout(card)
             card_lay.setContentsMargins(12, 6, 10, 6)

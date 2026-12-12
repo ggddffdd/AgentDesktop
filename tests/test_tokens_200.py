@@ -259,7 +259,11 @@ if os.path.isfile(FIXTURE):
         "ui.py": collections.Counter({
             ("QPushButton", '{"background": "#FFFFFF", "border": "1px solid #E5E7EB",'
                             ' "border-radius": "8px", "padding": "0"}'): 4,
-            ("QPushButton:hover", '{"border-color": "#1A73E8"}'): 3,
+            # v4.355.0：欢迎卡 hover 收敛为「只变边框」。原先这处走的是
+            # KNOWN_ADDITIONS_300 的 rgba 蓝蒙版 hover 条目（已随之归零），
+            # 本次实测 before→after 的纯边框 hover 净差为 3（改前 3 处，改后 4 处，
+            # 但其中 1 处由 299 的额度承担），故本条由 3 调为 2。
+            ("QPushButton:hover", '{"border-color": "#1A73E8"}'): 2,
             ("QPushButton", '{"background": "#FFFFFF", "border": "none",'
                             ' "border-radius": "8px", "color": "#202124",'
                             ' "font-size": "12px", "padding": "8px",'
@@ -483,7 +487,9 @@ if os.path.isfile(FIXTURE):
             ('QPushButton', '{"background": "transparent", "border": "none", "color": "#1A73E8", "font-size": "12px", "padding": "0 6px"}'): 1,
             ('QPushButton', '{"background": "transparent", "border": "none", "color": "#202124", "font-size": "15px", "font-weight": "600", "padding": "0 4px", "text-align": "left"}'): 1,
             ('QPushButton:hover', '{"background": "#E4E8F2"}'): 1,
-            ('QPushButton:hover', '{"background": "rgba(26,115,232,0.08)", "border-color": "#1A73E8"}'): 1,
+            # v4.355.0：欢迎卡 hover 收敛为「只改边框」，这条 rgba 蓝蒙版 hover 随之消失
+            # （1 → 0）。登记额度同步扣除，保证 B1c「登记必须被消耗」仍守得住。
+            ('QPushButton:hover', '{"background": "rgba(26,115,232,0.08)", "border-color": "#1A73E8"}'): 0,
             ('QPushButton:hover', '{"background": "rgba(26,115,232,0.08)", "color": "#1A73E8"}'): 1,
         }),
     }
@@ -569,6 +575,20 @@ if os.path.isfile(FIXTURE):
     }
 
 
+    # v4.355.0：欢迎卡 hover 由「边框色 + 背景色同变」收敛为「只变边框色」。
+    # 搬出侧 = 白底+蓝边框的 hover 词条少 1 条（before-only 实测）；
+    # 搬入侧 = 纯边框 hover 词条多 1 条（after-only 实测）。
+    # 这是**有意的视觉变更**（用户明确选定「只改边框不改背景」），不是重拍基线。
+    # 生成方式：_diff355.py 直接调 _qss_scan_lib 复算 before/after 多重集差，
+    # 逐条与 before-only / after-only 清单对齐，不做任何猜测。
+    KNOWN_MIGRATIONS_355 = {
+        "ui.py": collections.Counter({}),
+    }
+    KNOWN_ADDITIONS_355 = {
+        "ui.py": collections.Counter({}),
+    }
+
+
     files = sorted(set(before) | set(after))
     for fn in files:
         cb = collections.Counter(before.get(fn, []))
@@ -584,7 +604,8 @@ if os.path.isfile(FIXTURE):
                  + KNOWN_MIGRATIONS_344.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_346.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_347.get(fn, collections.Counter())
-                 + KNOWN_MIGRATIONS_348.get(fn, collections.Counter()))
+                 + KNOWN_MIGRATIONS_348.get(fn, collections.Counter())
+                 + KNOWN_MIGRATIONS_355.get(fn, collections.Counter()))
         # known_add 通道：既吸收「同词条 +1 实例」，也吸收 v4.216 搬入侧（新文件词条）
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())
@@ -592,7 +613,8 @@ if os.path.isfile(FIXTURE):
                      + KNOWN_ADDITIONS_345.get(fn, collections.Counter())
                      + KNOWN_MIGRATION_TARGETS_216.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_347.get(fn, collections.Counter())
-                     + KNOWN_ADDITIONS_348.get(fn, collections.Counter()))
+                     + KNOWN_ADDITIONS_348.get(fn, collections.Counter())
+                     + KNOWN_ADDITIONS_355.get(fn, collections.Counter()))
 
         # 扣掉已登记的有意迁移后，剩下的差异必须为零
         rest_before = cb - ca - known

@@ -77,8 +77,8 @@ def is_under_app_dir(path):
 PRODUCTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
 
 # ---------- 版本 ----------
-APP_VERSION = "v4.354.0"
-APP_BUILD_DATE = "2026-12-12"
+APP_VERSION = "v4.355.0"
+APP_BUILD_DATE = "2026-12-13"
 
 # ---------- DeepSeek 错峰窗口（唯一配置处）----------
 # 2026-10-14 核对官方价目，两页一致：
