@@ -154,9 +154,6 @@ DELIVERY_COLORS = {
 }
 
 # v4.198.0 二期：导航分组（纯视觉，绝不能改变 nav_defs 顺序）。
-# 分组写成「组名 → 成员名单」而非重排 nav_defs：其顺序 == main_stack 页面顺序
-# （`_switch_nav(idx) -> setCurrentIndex(idx+1)`），重排会静默串页；展平逐项相等
-# 由 test_nav_ia_198 A4 钉死。新增项：①插 nav_defs ②加成员元组，探针校验一致。
 # v4.264.0：对话单独露出；协作 / 创作 / 系统默认收进「更多」。展平仍等于 nav_defs。
 NAV_GROUPS = (
     ("对话", ("对话",)),
@@ -343,8 +340,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._streaming_text = ""
         self._sse_buf = ""
         # v4.108 M-25：live 工具卡台账（只在 DOM 中、不进 messages）。
-        # agent_index（worker 内配对键）→ 卡片信息；UI 用自增 _live_seq 生成唯一
-        # DOM id，彻底避开「agent 每批 index 从 0 起」导致的跨轮/跨任务 id 撞车。
         # 台账同时让「全量重建（会话切换/页面自愈）」能按序恢复进行中的工具卡。
         self._live_tools = {}
         self._live_seq = 0
@@ -376,8 +371,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._scroll_seq = 0                # 滚底请求序号：每次渲染 +1，过期的延迟滚底请求自动作废
         self._last_view_change = 0.0        # 时间戳哨兵：程序改 chat_view 的时间戳，屏蔽异步 valueChanged 误判
         # ---- 头像素材（v4.113 已停用）：气泡去头像去名字后不再生成 PNG；
-        #      _ensure_avatars/_avatar_img_html 方法保留作降级回滚用 ----
-        # self._ensure_avatars()
         # ---- 语音（实时语音：ASR 识别 + TTS 朗读，移植自数字分身）----
         self.speech_enabled = bool(self.cfg.get("voice", {}).get("speech_enabled", True))
         self.recorder = voice_mod.Recorder()
@@ -441,8 +434,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.setMinimumSize(480, 520)  # 允许缩得更小，但避免窗口碎成不可用
         self.setWindowFlags(Qt.FramelessWindowHint)
         # v4.122.1：不再在 _init_ui 阶段贴圆角——此时 winId() 会强制创建原生句柄，
-        # 而该句柄在窗口真正 show 时可能被 Qt 重建（frameless+标志变更），圆角贴到旧
-        # 句柄上失效；且 winId() 冷启动实测 ~1s。圆角统一交给 showEvent（最终句柄）贴。
         # 全局样式
         self.setStyleSheet(f"""
             QMainWindow {{ background-color: {THEME['bg']}; }}
@@ -555,9 +546,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.image_page = QWidget()
         self.image_page.setStyleSheet(f"background:{THEME['bg']};")
         # v4.152.2 启动提速：以下各页**内容构建一律推迟**到首次切页
-        # （_ensure_lazy_page 补建）。外壳 / 导航 / addWidget 全照旧。
-        # 依据：真实 GUI 口径实测，每个页面的 widget 挂载都在付「样式匹配」成本
-        # （addWidget 331 次里 195ms 分摊 + 3 次慢调用 363ms），
         # 而首屏只用得到 welcome(0) 与 chat(1) —— 其余不点就是纯浪费。
         self.main_stack.addWidget(self.image_page)
 
@@ -610,8 +598,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._populate_skill_lib(skill_inner_layout)
 
         # 模型选择（v4.149.0：只做「显示对齐」，**绝不回写 config**）
-        # 老代码在这里做的是：能找到匹配档位就 `_on_model_change(nm)`；
-        # **匹配不到就走 `for...else` 调 `_on_model_change(names[0])`** —— 无任何用户
         # 操作、每次启动都可能把主模型三件套改成档位列表第一项并落盘。已删除该兜底。
         self._init_settings_model_combo()
 
@@ -620,10 +606,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._refresh_recent_on_welcome()
         self.input_box.setFocus()
         # v4.152 启动提速：以下 6 项都是「把数据填进控件」的刷新动作，与「窗口能不能显示」
-        # 无关，但此前同步跑在 __init__ 里 —— 而 __init__ 全程计入 window_shown，
-        # 实测 window_shown 占启动总时长的 89%（1.2~1.5s）。用户感知的「打开速度」
-        # 是**窗口何时出现**，所以把它们移到 show() 之后：QTimer.singleShot(0, ...)
-        # 在下一轮事件循环执行（几乎立即，那时窗口已经画出来了）。
         # ⚠️ _render_messages 绝不能一起推后 —— 它是首屏内容。
         QTimer.singleShot(0, self._post_show_init)
 
@@ -683,11 +665,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 except Exception:
                     pass
         # 第 2 批：重活预热（合计约 450ms）—— 延后 600ms 再跑。
-        # 理由：这批（军团页 144ms + 导演台 94ms + 麦克风探测 ~200ms，
-        # 其中麦克风探测首次会加载 sounddevice+numpy）如果紧跟 show() 同步执行，
-        # 会**把首屏重绘一起卡住** —— 用户看到的是「窗口出来了但半秒不出内容」，
-        # 并不比原来好。延后 600ms：先让窗口画出来、能响应，再在后台预热。
-        # 用户在预热前就点进这两页也没关系：_switch_nav → _ensure_lazy_page
         # 会立刻同步补建，不会看到空白页。
         QTimer.singleShot(600, self._post_show_heavy)
 
@@ -934,9 +911,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         cc_lay.addWidget(header)
 
         # 聊天视图占位容器（v4.156 启动提速）：ChatWebView 内部 setHtml 会拉起
-        # QWebEngineView 渲染进程，固有成本 ~200ms，此前同步跑在 __init__ 里计入
-        # window_shown。setHtml 本就异步、首屏本来就有空白期，故延迟到 show() 之后
-        # 在 _build_chat_view() 创建真实视图；这里先放空容器撑住 stretch=1 布局，
         # 避免占位缺失导致聊天列塌缩/输入区顶到顶部。
         self.chat_container = QWidget()
         self.chat_container.setObjectName("chat_placeholder")
@@ -953,9 +927,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._fill_model_combo()
 
         # v4.152 启动提速：麦克风列表填充**移到 show 之后**（_post_show_init）。
-        # 它会探测录音设备 → 触发 sounddevice+numpy 加载（实测数百 ms），与「窗口
-        # 能不能显示」毫无关系。原注释「必须在 status_label 建好之后」在延迟后
-        # 反而更稳 —— 那时包括 status_label 在内的所有控件都已建好。
         # self._fill_mics()
 
         split.addWidget(chat_col)
@@ -1483,9 +1454,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self.status_label.setText(f"诊断包导出失败：{e}")
 
     # v4.282.0：移除「连续对话(VAD)」模式。语音交互恢复为纯 push-to-talk——
-    # 「按住说话」按钮按下录音、松开识别并发送；助手回复走直接 TTS 朗读。
-    # v4.282.2：端点对话轮次机（voice_vad/voice_turn/voice_session）已整模块删除
-    # （连同其专属测试/扰动/spec 登记/release_check 清单，防护判据并入
     # tests/test_voice_ptt_282.py D1~D5：死模块回流即红）。
 
     def _submit_asr(self, wav):
@@ -1572,6 +1540,20 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             pass
         if not text:
             self.status_label.setText("没听清，再说一次 / 或直接打字")
+            return
+        draft = self.input_box.toPlainText()
+        has_draft = bool(draft.strip())
+        try:
+            has_draft = has_draft or bool(self.input_box.get_images())
+        except Exception:
+            pass
+        if has_draft:
+            separator = "" if not draft or draft.endswith(("\n", " ", "\t")) else "\n"
+            self.input_box.setPlainText(draft + separator + text)
+            cursor = self.input_box.textCursor()
+            cursor.movePosition(QTextCursor.End)
+            self.input_box.setTextCursor(cursor)
+            self.status_label.setText("语音识别已追加到当前草稿，请检查后发送")
             return
         self.input_box.setPlainText(text)
         self.send()
@@ -1989,8 +1971,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         绝不让异常冒泡到主窗口构造流程（旁路底线：自己死也不拖垮主程序）。
         """
         # v4.152：内嵌页的内容构建已推迟到 show 之后（启动提速）。这里**先确保
-        # 它建好** —— 否则 `_legion_embedded` 仍是 None，会一路掉到下面的
-        # 「独立窗口」回退分支，而那正是 v4.135 刻意消除的「两实例同写存档」。
         # 构建函数幂等，重复调用无害。
         self._build_legion_page()
         # 首选：内嵌页已就绪 → 直接切页（左导航同步高亮），不再弹独立窗口
@@ -2632,8 +2612,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self.video_status.setText("请输入视频描述")
             return
         # v4.229.0：提示词里带台词 → 拆成「画面描述」+「台词」，台词交给内核配音注入点
-        # （tool_video_gen(dialogue=) → core._inject_dialogue），实现**音画同出**。
-        # 此前台词整段混在 prompt 里被当画面语义处理，模型不会念 —— 面板又没有台词框，
         # 于是「写在提示词里的台词不起作用」。
         scene, dialogue = tools_mod.extract_video_dialogue(prompt)
         if dialogue and not scene:
@@ -2932,9 +2910,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     self._fire_reminder(t.get("message", ""))
                 else:
                     # 执行任务：App 忙则跳过，等下一 tick 重试（不标记 fired）
-                    # v4.290.0（P2）：`_busy` 带 120 秒超时兜底（_busy_timeout 会把它
-                    # 置回 False），长任务跑到 2 分钟后自动化任务就能趁虚而入 ——
-                    # 而 `_agent_run` 起新任务前会 `request_stop()` 旧 worker，
                     # 等于把用户正在跑的任务强杀。这里补上真正的运行标志。
                     if self._busy or getattr(self, "_agent_active", False):
                         continue
@@ -3022,8 +2997,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         appended = None
         session = None
         # v4.290.0（P2 双保险）：用户任务在跑就不抢。tick 闸门已经拦过一次，
-        # 这里再拦是因为 `_fire_automation_run` 还有别的调用路径，
-        # 而 `_agent_run` 会 request_stop 掉旧 worker —— 那是不可逆的打断。
         # 返回 False = 未提交（调用方不 mark_fired，下一 tick 重试）。
         if (getattr(self, "_agent_active", False)
                 and not getattr(self, "_auto_task_active", None)):
@@ -3043,8 +3016,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                         "content": f"{self._AUTO_TASK_PREFIX}{msg}"}
             session.messages.append(appended)
             # 专属会话成为 active（_agent_run 读 store.active()），用户的原会话
-            # 完整保留在侧栏，随时点回去——分流是「可见的」，不是静默的。
-            # v4.290.0：切之前先记下用户原来的会话，收尾时还回去（_on_agent_done）。
             # 原实现只 switch 不归还 → 下一条消息默认写进自动化会话 = 串台。
             try:
                 _prev = self.store.active()
@@ -3541,6 +3512,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             # v4.207.0：只统一文案口径，**不接empty_state**（DESIGN §12.5 已记理由）。
             # 这是 QTextEdit 里的占位串，不是空区域 —— 记忆框本身就是内容容器，
             # 空的时候框也必须在（用户要能看到"这里有个东西在攒"）。
+
             # 去掉了原先的圆括号：那是"注记"语气，跟全局的主/副两级口径不一致。
             self.mem_view.setPlainText(mem if mem else "暂无长期记忆，对话中小臭会自动积累")
             self.mem_view.append(f"\n— 共 {n} 条 · {sz} 字节 —")
@@ -3579,9 +3551,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         tb_layout.addStretch(1)
 
         # ---- 搜索框（可伸缩：200~480，宽屏顶满 480，窄窗不再挤爆顶栏）----
-        # v4.199.0：原来是 setFixedSize(480,36)。窗口一窄，Logo/头像/三个系统按钮
-        # 的必需宽度 (~320px) 加上 480 的固定搜索框就溢出了；而这条搜索框的真实
-        # 作用域只是「当前对话」(见 _search_in_chat)，本不该占掉顶栏一半的死宽度。
         # 改成 FixedHeight + Min/Max + stretch：宽屏吃掉多余空间上限 480，窄屏收到 200。
         self.search_box = QLineEdit()
         self.search_box.setFixedHeight(36)
@@ -3784,11 +3753,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         scl.addSpacing(24)
 
         # ---- 4 个轻建议（保留 card_data / prompts 的既有契约）----
-        # v4.199.0：换掉旧的「写文章 / 写代码 / 做设计」。那三张的问题是
-        # **说的事和这个产品没关系** —— 它们回答的是「AI 能干什么」这种通用问题，
-        # 而这个产品真正需要首页承担的，是「能力发现」：
-        #   文件对账 / 生图 / 数字人视频 / 军团编排，这几项藏得深，不摆出来等于没有。
-        #   （真要写一篇文章，输入框就在下面，不需要一张卡提醒。）
         # 图标直接复用导航图标集 _NAV_ICONS，不新增绘制代码。
         cards_host = QWidget()
         cards_host.setStyleSheet("background:transparent;")
@@ -4032,8 +3996,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.nav_buttons = []
         self._nav_group_labels = []   # v4.198.0：组标题（折叠时隐藏）
         # 面板挂载范式：nav_defs 顺序 == main_stack 页面顺序（首页占 index 0 不在 nav）。
-        # 新增面板：①按序插入 (label, icon)；②_init_ui 的 main_stack 同位置 addWidget
-        # 并调 _build_*_page；③该方法内懒导入面板模块委托构建。_switch_nav 自动同步。
         # v4.114：icon 改 _NAV_ICONS 中文 key（SVG），不用 emoji。
         nav_defs = [
             ("对话", "对话"),
@@ -4392,11 +4354,53 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._refresh_recent_on_welcome()
 
     # ============ 欢迎页卡片点击 ============
+    def _confirm_replace_draft(self, replacement, source, current_text=None,
+                               has_attachments=None):
+        """外部入口替换输入草稿前确认，避免静默丢失未发送文字或附件。"""
+        if current_text is None:
+            current_text = self.input_box.toPlainText()
+        current = str(current_text or "").strip()
+        if has_attachments is None:
+            try:
+                has_attachments = bool(self.input_box.get_images())
+            except Exception:
+                has_attachments = False
+        if (not current and not has_attachments) or (current == str(replacement).strip()
+                                                     and not has_attachments):
+            return True
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("保留未发送草稿？")
+        box.setText(f"当前输入区有未发送内容。继续{source}会替换这些内容。")
+        box.setInformativeText("选择“保留草稿”可返回，不会改动输入框。")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.setDefaultButton(QMessageBox.No)
+        box.button(QMessageBox.Yes).setText("替换并继续")
+        box.button(QMessageBox.No).setText("保留草稿")
+        return box.exec() == QMessageBox.Yes
+
+    def _replace_input_draft(self, text):
+        """用户确认替换后，同时清除旧粘贴图片，避免图片跟新文本意外一起发送。"""
+        try:
+            self.input_box.clear_images()
+        except Exception:
+            pass
+        self.input_box.setPlainText(text)
+
     def _welcome_quick_send(self):
         """欢迎页大输入框：回车 / 点 ↑ → 填入对话页输入框、切到对话页并发送。"""
         text = self.welcome_input.text().strip()
         if not text:
             return
+        if not self.cfg.get("api_key"):
+            self.status_label.setText("还没填 API Key，请在设置中输入后再发送")
+            return
+        if not self._confirm_replace_draft(text, "欢迎页发送"):
+            return
+        try:
+            self.input_box.clear_images()
+        except Exception:
+            pass
         self.input_box.setPlainText(text)
         self.welcome_input.clear()
         self._switch_nav(0)   # 对话页
@@ -4423,8 +4427,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         ]
         if 0 <= idx < len(prompts):
             text = prompts[idx]
-            self.input_box.setPlainText(text)
-            # v4.300.0：建议卡在欢迎页直接可见地回填，不再写进隐藏输入框假装有反馈。
+            if not self._confirm_replace_draft(
+                    text, "建议卡回填", current_text=self.welcome_input.text(),
+                    has_attachments=False):
+                return
+            # 只填欢迎页当前可见输入框，不改写可能仍保留草稿的隐藏对话输入区。
             self.welcome_input.setText(text)
             self.welcome_input.setCursorPosition(len(text))
         self.welcome_input.setFocus()
@@ -4435,10 +4442,23 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             return
         for p in paths:
             self._ingest_attachment(p)
-        # 欢迎页选择附件后，文件标记也要在欢迎输入区可见，不能藏到对话页。
+        # 附件标记在 _ingest_attachment 中增量同步；保留欢迎输入区已有文字。
         if hasattr(self, "welcome_input") and self.main_stack.currentWidget() is self.welcome_page:
-            self.welcome_input.setText(self.input_box.toPlainText().strip())
             self.welcome_input.setFocus()
+
+    def _append_welcome_attachment(self, content):
+        """附件从欢迎页加入时，把新增标记追加到可见草稿，不覆盖用户文字。"""
+        if (not hasattr(self, "welcome_input")
+                or self.main_stack.currentWidget() is not self.welcome_page):
+            return
+        addition = str(content or "").strip()
+        if not addition:
+            return
+        current = self.welcome_input.text()
+        separator = "\n" if current.strip() else ""
+        merged = current.rstrip() + separator + addition
+        self.welcome_input.setText(merged)
+        self.welcome_input.setCursorPosition(len(merged))
 
     def _ingest_attachment(self, p):
         """v4.189：附件入口统一（加号选择 / 窗口拖拽共用）。
@@ -4448,8 +4468,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self._attach_audio(p)
         else:
             # v4.66：附件复制进工作区 incoming/ 并写相对路径进消息，read_file 才能找到；
-            # 只留文件名会让模型去 dist 瞎找、刷屏。v4.102：复制前清洗 Windows 非法字符
-            # （\ / : * ? " < > |）并重名去重，否则 copy2 抛异常、图没进 incoming、
             # 标记指向不存在文件 → 视觉模型静默无响应。v4.164：落 WORKSPACE_DIR 非 APP_DIR。
             inc_dir = os.path.join(WORKSPACE_DIR, "incoming")
             try:
@@ -4471,11 +4489,15 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 import shutil
                 shutil.copy2(p, dst)
             except Exception as e:
+                marker = f"[文件: {base}]（复制失败：{e}，请确认文件可访问）"
                 self.input_box.insertPlainText(
-                    f"\n[文件: {base}]（复制失败：{e}，请确认文件可访问）\n")
+                    "\n" + marker + "\n")
+                self._append_welcome_attachment(marker)
                 self._on_input_changed()
                 return
-            self.input_box.insertPlainText(f"\n[文件: incoming/{base}]\n")
+            marker = f"[文件: incoming/{base}]"
+            self.input_box.insertPlainText("\n" + marker + "\n")
+            self._append_welcome_attachment(marker)
             self._on_input_changed()
 
     # ---- v4.189：窗口级拖拽添加附件（此前只有加号按钮，拖拽从未实现过） ----
@@ -4508,10 +4530,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         """用户添加音频文件：自动 ASR 转写并填入输入框（复用 _ASRWorker）。"""
         sf = self.cfg.get("siliconflow", {})
         if not sf or not sf.get("api_key"):
+            marker = (f"[音频文件: {os.path.basename(path)}]"
+                      "（未配置硅基流动 key，无法自动转写，请在设置填写后重试）")
             self.input_box.insertPlainText(
-                f"\n[音频文件: {os.path.basename(path)}]"
-                f"（未配置硅基流动 key，无法自动转写，请在设置填写后重试）\n"
-            )
+                "\n" + marker + "\n")
+            self._append_welcome_attachment(marker)
             self._on_input_changed()
             return
         self.status_label.setText(f"🎧 音频识别中：{os.path.basename(path)}")
@@ -4528,17 +4551,22 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     def _on_attach_asr_done(self, path, text):
         base = os.path.basename(path)
         if not text:
-            self.input_box.insertPlainText(f"\n[音频文件: {base}]（未识别出语音内容）\n")
+            marker = f"[音频文件: {base}]（未识别出语音内容）"
+            self.input_box.insertPlainText("\n" + marker + "\n")
+            self._append_welcome_attachment(marker)
             self.status_label.setText("音频未识别出内容")
         else:
-            self.input_box.insertPlainText(f"\n[音频转写: {base}]\n{text}\n")
+            marker = f"[音频转写: {base}]\n{text}"
+            self.input_box.insertPlainText("\n" + marker + "\n")
+            self._append_welcome_attachment(marker)
             self.status_label.setText("音频已转写，可直接发送")
         self._on_input_changed()
 
     def _on_attach_asr_error(self, path, msg):
+        marker = f"[音频文件: {os.path.basename(path)}]（转写失败：{msg}）"
         self.input_box.insertPlainText(
-            f"\n[音频文件: {os.path.basename(path)}]（转写失败：{msg}）\n"
-        )
+            "\n" + marker + "\n")
+        self._append_welcome_attachment(marker)
         self.status_label.setText("音频转写失败")
         self._on_input_changed()
 
@@ -5253,8 +5281,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     def _render_messages(self, force_bottom=False, follow_nav=False):
         session = self.store.active()
         # v4.303.0：后台自动化任务运行期间，任何后台渲染（过程气泡 / 工具卡 /
-        # 流式 delta）都直接跳过 —— 否则每次都会拿 auto_{id} 几百条长证据
-        # 全量重建 DOM，把 WebEngine 渲染进程拖到 AppHang。用户主动点进该
         # 会话时 follow_nav=True，仍照常渲染，随时可看进度。
         if (not follow_nav
                 and getattr(self, "_auto_task_active", None) is not None
@@ -5271,8 +5297,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self.main_stack.setCurrentIndex(_target)
 
         # v4.156.1 修复：ChatWebView 已延迟到 show() 之后创建（见 _build_chat_view），
-        # 构造期（_init_ui 行 ~2029 首屏渲染）访问 self.chat_view 会 AttributeError 崩溃。
-        # 这里 chat_view 尚未创建时直接返回——首屏历史渲染由 _build_chat_view 之后的
         # ready 信号（_on_chat_page_reloaded，v4.120.2 权威全量重渲染）兜底，幂等无副作用。
         if getattr(self, "chat_view", None) is None:
             return
@@ -5283,8 +5307,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         rendered = getattr(self, "_rendered_msg_count", 0)
         if rendered == 0 or not msgs or rendered > len(msgs):
             # 首次渲染 / 会话切换 / 重生成 → 全量重建
-            # v4.120：全量重建只渲染最近 MAX_RENDERED_MSGS 条——长会话（1000+ 条）
-            # 一次性塞进 DOM 会把渲染进程撑到 OOM 崩溃（白屏真凶）。增量追加不受限，
             # idx 保持原消息序号（对话内搜索跳转定位不错位）。
             _limit = automation.render_limit_for_sid(
                 getattr(session, "sid", ""), MAX_RENDERED_MSGS)
@@ -6152,8 +6174,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
     def _build_settings_popup(self):
         # v4.148.8：宽度 300 → 360。原因（实测「设置页挤成一团」）：
-        # 下面 model_combo 的 setMinimumWidth(260) + popup 边距 16×2 + 分组内边距 12×2
-        # = 316 > 300 —— 容器比子控件的最小宽度还窄，Qt 只能强行压缩/重叠，
         # 视觉上就是「挤成一团」。这里给足宽度，并同时把 combo 的最小宽度降到 200。
         from theme_qss import label_body, label_micro, label_second
         popup, layout = self._popup_base(360)
@@ -6581,14 +6601,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         return None
 
     # 🚦 权限分级执行规则（来自《小臭玩AI-权限分级方案.md》第三节，注入系统提示开头附近）
-    # v4.168.3：自动化任务消息前缀（唯一来源）。
-    # `_fire_automation_run` 用它拼消息，`_session_carries_automation` 用它做判据；
     # 两处必须同源，否则判据会静默失配（改一处忘另一处 = 功能悄悄失效）。
     _AUTO_TASK_PREFIX = "【自动化任务】"
 
     # v4.168.3：内部标注不外泄。
-    # 事故：模型在正常回复里写给用户「这条注入又把【本会话目标】字段当成任务推给我了
-    # ——按你定的规矩，注入字段只当背景…」。判断本身是对的（它确实拒绝了错误任务），
     # 但把「我在处理提示词注入」这件事讲给用户听，纯属噪音——用户要的是结果。
     _META_SILENCE_RULE = (
         "## 🤐 不谈论内部标注\n"
@@ -6974,8 +6990,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             return "\n\n【工具能力概览】暂无可用工具。\n"
         tools = prompt_cache.order_tool_schemas(tools)
         # v4.225（P3 统一意图）：工具路由段从 intent.ROUTE_REGISTRY **自动生成**，
-        # 替代此前 agent.py 里手写的「跑代码用 run_python、搜索用 web_search、
-        # 生图用 image_gen」那句 —— 以前加新工具要记得手改，忘了模型就不知道有这工具。
         # 现在加工具 = 在 ROUTE_REGISTRY 加一行，本段自动跟着变。
         try:
             import intent as _intent_mod
@@ -7386,16 +7400,19 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if self._busy:
             self.status_label.setText("上一条还在处理，稍等…")
             return
+        if not self._confirm_replace_draft(text, "工作流执行"):
+            self.status_label.setText("已保留当前草稿，工作流未启动")
+            return
         if force_agent:
             prev = self.agent_mode
             self.agent_mode = True
             try:
-                self.input_box.setPlainText(text)
+                self._replace_input_draft(text)
                 self.send()
             finally:
                 self.agent_mode = prev
         else:
-            self.input_box.setPlainText(text)
+            self._replace_input_draft(text)
             self.send()
 
     def _on_input_changed(self):
@@ -7548,9 +7565,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._render_messages(follow_nav=True)
 
         # 自动路由：默认是普通对话模式，但"搜索→写文件→数据分析"这类多步任务
-        # 普通模式根本干不了（没工具、一次性回答）。检测到执行意图时自动走 Agent 真正执行。
-        # v4.56 新增：纯"列方向/选题/盘点"型需求不联网不走 Agent——直接 LLM 裸出，避免
-        # 「给我列几个方向」被误判为「去搜实时榜单」导致调一堆无意义搜索。
         # v4.102 hotfix：含图片附件/贴图的消息优先走普通对话 + 视觉模型，不进 Agent 空转调工具。
         use_agent = (self.agent_mode or self._message_needs_agent(clean_text)) and not has_images
         # 只聊天 = permission_mode discuss：关键词也不再自动进 Agent（引擎本来就会拒工具）。
@@ -7610,10 +7624,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self._start_stream(clean_text, None)
         elif self.cfg.get("search_enabled", True) and self._needs_web_search(clean_text):
             # v4.169.0（审查 P0-1）：这里原本是 `elif self.cfg.get("search_enabled", True):`
-            # —— 只要没进 Agent、也没命中前几个特判，**一律联网搜索**。
-            # 于是「你好」「解释一下闭包」「为什么会自动搜索？」这类既非执行、
-            # 也非检索的消息，都会被 UI 直接发起网络搜索，看起来就像"没下命令却自己干活"。
-            # 改法：search_enabled 的语义从「默认搜」改为「**允许**搜」，
             # 是否真搜由 _needs_web_search() 按明确检索意图决定。
             self._busy = True
             self.send_btn.setEnabled(False)
@@ -7827,8 +7837,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             "result": _clip(entry.get("result", ""), 500),
         }, "tool")
         # v4.195 批⑨：证据编号落库。result 被裁到 500 后依赖它的回验只能看到冰山一角
-        # （批⑤/⑦ 绕道读 args 的 offset/limit 判「读完没有」即因此）。补 evidence_id，
-        # 后续回验走 Evidence Registry 取完整原文。result 字段保持原样：批③/④/⑤/⑦/⑧
         # 都读它，新增字段不动旧字段 = 零回归。
         _eid = entry.get("evidence_id")
         if _eid:
@@ -8005,8 +8013,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._track_context("assistant", text, sid=getattr(_target, "sid", None))
         self._save_throttled()  # v4.58：批量保存
         # v4.108 M-25：不再强制全量重建（旧 v4.96 方案）——jsRenderAll 会清空 DOM，
-        # 把只活在 DOM 里的 live 工具卡（running/done）一并抹掉，随后 replace_live
-        # 找不到目标静默丢弃。增量渲染计数不变 → 只 append 本句 + end_stream 清流式
         # 残留（v4.104 增量路径已覆盖清理），工具卡 DOM 原样保留。
         self._render_throttled()  # v4.58：节流渲染
         self._speak(text)
@@ -8129,8 +8135,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                        "数十个", "上百", "没数", "未数", "估计", "差不多",
                        "粗略", "大致", "若干")
     # 「N 个节」的提取：数字 + 可选量词 + 最多 4 个修饰字 + 单位词
-    # 覆盖「共 80 个填充节」——数字与单位词之间允许夹修饰语（填充/小/大…），
-    # 但**不允许夹第二个数字**（否则「第003节~第081节」会被误拆）。
     # 用 (?<!\d) / (?!\d) 防吃掉多位数的一部分。
     _COUNT_RE = re.compile(
         r"(?<!\d)(\d{1,6})(?!\d)\s*(?:多|余)?\s*"
@@ -8506,9 +8510,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             messages = [{k: v for k, v in m.items() if k != "_internal"}
                         if isinstance(m, dict) else m for m in messages]
         # v4.168.2（BUG 修）：思考通道必须回传 reasoning_content，否则**从第二轮起必然 400**
-        # （实测：assistant 消息缺该字段 → 「The `reasoning_content` in the thinking
-        #   mode must be passed back to the API.」；空串也算带上）。
-        # 放在这里而不是 `_build_api_history`：因为**运行中新增**的消息不走那里，
         # 而 400 恰恰多发于第二轮（历史里已经出现 assistant 消息）。
         if _is_thinking_channel(_base_url, _model):
             messages = _ensure_reasoning_content(messages, required=True)
@@ -8570,8 +8571,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             except Exception:
                 pass
         # ---- 层 3（v4.168）：调用前最终保险 ----
-        # 即使用户开了 Agent，末句是纯评价/引用/咨询句也强制 tool_choice="none"，
-        # 同时挡住：①非推理模型被 required 强调 ②推理模型见全量 tools 自调
         # ③系统提示「命中关键词必须调用」带偏模型。
         _guard_block = ""
         if _last_user_text:
@@ -8582,9 +8581,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             except Exception:
                 _guard_block = ""
         # v4.168.1（BUG 修）：强制工具必须先证明它**真的在这次调用的工具表里**。
-        # 否则会注入一条「必须调用 X」的伪指令而 X 根本不可用 ——
-        # 模型只能编造参数或空转，用户看到的却是一条理直气壮的"系统强制指令"。
-        # （实测事故：路由把「requests 直连 https://github.com/trending」判成浏览器
         #   意图，于是每天注入「必须调用 browser_open」+ 视频参数示例。）
         if force_tool and not self._tool_in_list(tools, force_tool):
             try:
@@ -8596,6 +8592,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # v4.186.0（P1-3 修）：已验证在工具表内的 force_tool 优先级高于 guard 拦截。
         # 原实现 `if _guard_block:` 先判，把 agent 侧明确决定的强制工具（如自检强制
         # sys_info）反手盖成 tool_choice="none"——系统决定被闲聊启发式否决，
+
         # 且该分支不记任何日志，静默失败。改为：guard 只在无强制工具时生效。
         if _guard_block and not force_tool:
             body["tool_choice"] = "none"
@@ -8605,11 +8602,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             except Exception:
                 pass
             # v4.172.0：**光设 tool_choice="none" 不够。**
-            # 实测：模型被夹在「禁止调工具」（这里）和提示词里「你是 Agent，要用工具完成
-            # 任务」之间，于是**用文字演了一个工具调用** ——
-            # 实际输出 `<tool_call>list_automation</tool_call>`（并没有真 tool_calls），
-            # UI 把它渲染成工具卡片，看起来就像真的自动调了工具。
-            # 加一条明确的内部指令告诉它"本轮就是回答问题" —— 给模型一个合规出口，
             # 它就不会去演。注意标 `_internal`（不参与后续判据、也不当"用户最后一句"）。
             try:
                 body["messages"] = list(body.get("messages") or messages) + [{
@@ -8649,9 +8641,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self._last_tool_choice = "none(refuse)"
         elif (force_required or redo or _tool_intent_required) and not self._is_reasoning_model(_model, _base_url):
             # v4.98：工具意图任务强制 required，杜绝弱模型退化成"文字演工具"
-            # v4.102 hotfix：仅因含图进入视觉模型时，不强制 required，让模型自由描述图片。
-            # v4.102 fix10：思考/推理模式模型（DeepSeek 官方）不支持 required——
-            # 命中时降级为不设 tool_choice（默认/auto），让模型自然决定输出文本或调工具，
             # 否则 API 返回 400「Thinking mode does not support this tool_choice」→ 空 content。
             body["tool_choice"] = "required"
             self._last_tool_choice = "required"
@@ -8676,8 +8665,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             _runtime_stats = {"dropped_messages": 0, "kept_chars": 0,
                               "kept_messages": len(body.get("messages") or [])}
         # v4.186.0（P1-5 修）：发送前最终剥离 `_internal`。上方 9973 的剥离发生在
-        # guard/force 注入**之前**，后注入的内部消息（10060/10091 两处）带着
-        # `_internal` 键直接进 body["messages"] 发给 API——严格校验未知字段的
         # 通道会 400。此处兜底覆盖所有注入点，本地判据已在注入前完成，不受影响。
         if any(isinstance(m, dict) and "_internal" in m
                for m in (body.get("messages") or [])):
@@ -8777,8 +8764,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                             if on_delta:
                                 on_delta(_content)
                         # v4.168.2：必须累积思考过程。DeepSeek 思考模式要求 assistant 消息
-                        # 回传带 `reasoning_content`（空串也算带上），缺字段一律 400
-                        # 「The reasoning_content in the thinking mode must be passed back」。
                         # 此前只收 content 又被出站白名单筛掉 → 历史含 assistant 即从第二轮 400。
                         if delta.get("reasoning_content"):
                             _reasoning += delta["reasoning_content"]
@@ -8858,9 +8843,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     _logging.getLogger("dsdesktop").error("Agent 流式调用重试仍失败: %s", _last)
                     raise
                 # v4.228.0：连接层瞬时失败（WinError 10061 / 超时 / 连接重置）→
-                # 退避重试 **1 次**。这类失败与请求内容无关（实测把导演台那次请求
-                # 原样重发即 200），重发一次就能自愈，不必让整轮直接崩掉。
-                # 判据 `is_transient_net_error` 已把 400/401/429 排除在外 ——
                 # 那些重发必然同样失败，白等一个 RTT。
                 elif _backoff and is_transient_net_error(e):
                     _last = e
@@ -9086,9 +9068,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 pass
 
         # v4.79 hotfix：历史必须经 _sanitize_msg_for_api 清洗——session 里混有
-        # tool/tool_log/None/list 内容（UI 展示用），直接发接口会 400。
-        # 视觉模型保留图像列表，非视觉归一化为纯文本。
-        # v4.125 N-01：普通发送历史同样走保真压缩——session 里回写过的
         # tool_calls/tool 配对保留（配对修复防 400），视觉/截断在函数内处理。
         others = _build_api_history(session.messages[:-1], vision_ok=_vision_ok,
                                     max_history=self.cfg["max_history"],
@@ -9175,8 +9154,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         chunk = bytes(reply.readAll()).decode("utf-8", "ignore")
         self._sse_buf += chunk
         # v4.58：防 SSE 缓冲区无限膨胀（与 _agent_call 同步流保持一致）
-        # v4.125 P2：1MB→4MB——跨 chunk 的巨型 tool_calls arguments（含
-        # base64 图像参数）可能超 1MB，整段清空会把它半路丢弃 → json
         # 解析失败 → 工具按空参执行。4MB 才按病态事件丢弃。
         if len(self._sse_buf) > 4_000_000:
             self._sse_buf = ""
@@ -9478,8 +9455,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         return any(h.lower() in t for h in self._ACTION_HINTS)
 
     # v4.102 fix11：媒体动作词常与对象词分开写（「生成口播视频」），连写词表漏判，
-    # 故用「媒体对象词 × 动作词」同现判定。动作词收敛为「生成/制作/做一段/做一个/
-    # 来一段/出一段/合成/剪/拍」，刻意不放单字「做/出/配」以免纯陈述误判；
     # 对象词排除宽泛的「配音」单列（单用由连写词表管）。
     _MEDIA_OBJ_KW = ("视频", "短视频", "口播", "数字人", "数字分身", "旁白",
                      "图片", "海报", "插画", "头像", "混剪", "微电影", "短片",
@@ -9506,8 +9481,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         return True
 
     # v4.106：导演台对话指令词表——对象词收窄到导演台特有名词（分镜/关键帧/三视图/
-    # 成片/导演台/主角/角色），避免「换个头像」「改改文章」这类普通编辑误进 Agent。
-    # 单字「镜」只覆盖「第3镜/这镜/下一镜」写法；误伤面小（含"镜"且带明确改动的句子
     # 基本都在聊镜头）。
     _DIRECTOR_OBJ_KW = ("导演台", "分镜", "关键帧", "三视图", "成片",
                         "主角", "角色", "这镜", "这一镜", "下一镜", "末镜", "镜")
@@ -9678,8 +9651,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     def _clear_ghost(self):
         try:
             # 审计修复 D5：去掉同步 QApplication.processEvents()——本函数会在
-            # QTimer.singleShot 回调（_fire_reminder）与流式槽内被调，
-            # processEvents 重入 _on_automation_tick/流式槽可致双弹提醒、嵌套渲染错乱。
             # update() 异步标脏 + RedrawWindow 硬刷新已足够去残影，不处理事件队列。
             self.update()
             if sys.platform.startswith("win"):
@@ -9870,8 +9841,6 @@ class TrayApp:
 
     def _setup_hotkey(self):
         # v4.125 M-11：keyboard 钩子线程无 Qt 事件循环，里面直接
-        # QTimer.singleShot(0, ...) 永不触发（QTimer 依赖创建线程的循环）——
-        # 用户自定义热键因此静默失效。改用 Signal 跨线程 queued 投递：
         # 桥对象在 GUI 线程创建并 connect，钩子线程 emit 自动排到主线程执行。
         from PySide6.QtCore import QObject, Signal as _Sig
 

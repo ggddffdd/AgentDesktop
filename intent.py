@@ -58,7 +58,7 @@ import logging
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.349.0"
+VERSION = "v4.350.0"
 
 # ============================================================
 # 意图类别

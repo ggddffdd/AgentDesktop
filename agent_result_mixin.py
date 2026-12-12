@@ -65,7 +65,7 @@ from token_compressor import compress
 
 log = logging.getLogger("dsdesktop")
 
-VERSION = "v4.349.0"
+VERSION = "v4.350.0"
 
 
 def _wrap_tool_content_local(name, content, evidence_id=None):
