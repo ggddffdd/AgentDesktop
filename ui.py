@@ -34,7 +34,6 @@ from pathlib import Path
 import task_resume
 
 # 可观测性：统一任务状态总线（纯标准库模块，无 Qt 依赖）。
-# 把模型调用/网页抓取/文件解析/视频生成统一成「已接收/处理中/完成/失败原因」，
 # 状态栏据此渲染任务状态条，替代此前「状态只落日志 → 用户以为没反应」。
 import task_status
 
@@ -427,7 +426,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.setWindowTitle("小臭玩AI")
         self.setWindowIcon(get_app_icon())
         # v4.189：窗口级拖拽添加附件——窗口开接收，chat_view/input_box 关掉
-        # 各自的默认拖放（QTextEdit 默认只插 URL 文本、WebEngine 会吞事件），
         # 统一冒泡到 ChatWindow.dragEnterEvent/dropEvent 处理。
         self.setAcceptDrops(True)
         self._fit_window_to_screen()
@@ -538,7 +536,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.legion_page = QWidget()
         self.legion_page.setStyleSheet(f"background:{THEME['bg']};")
         # v4.152 启动提速：**内容构建推迟到 show 之后**（见 _post_show_init）。
-        # 内嵌 LegionWindow 实测 ~172ms，对「窗口何时出现」零贡献。页面外壳与
         # 导航项仍在此建好 —— main_stack 页数 / nav 下标 / 军团嵌入的契约都不变。
         self.main_stack.addWidget(self.legion_page)
 
@@ -1208,7 +1205,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
         input_frame = QFrame()
         # v4.112 UI 美化：输入卡 = 白底悬浮卡 + 16px 大圆角 + 柔和阴影边。
-        # Qt QSS 不支持 :focus-within（旧写法无效已移除），焦点反馈改由
         # _on_input_focus 联动边框色实现。
         input_frame.setObjectName("inputCard")
         input_frame.setStyleSheet(
@@ -2445,7 +2441,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self.video_prompt = QTextEdit()
         self.video_prompt.setFixedHeight(90)
         # v4.229.0：不再提示「下方台词框」——那个框本就不存在（口播归数字人模块）。
-        # 台词直接写在这里即可：单独一行以「台词：」开头，或用中文引号包住整句，
         # 会被识别出来交给内核配音（音画同出）。
         self.video_prompt.setPlaceholderText(
             "描述视频画面与镜头…（要口播就把台词另起一行，写成「台词：你好，欢迎来到我的直播间」"
@@ -2523,7 +2518,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                                       "尾帧图 URL，或点“浏览”选本地图（与首帧同选=首尾帧过渡）"))
 
         # ---- 参考图（reference 模式，最多 5 张）----
-        # 2026-09-06 新增：agnes-video-2.5-flash 支持 ≤5 张参考图（内核会自动切 reference 模式），
         # 适合固定角色形象/场景/画风跨镜头一致。与首尾帧互斥（多图优先）。
         self._video_refs = []          # 元素为 data URI 或 http(s) URL
         _ref_btn_style = (
@@ -3246,7 +3240,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     # ============ 设置页 ============
     def _build_settings_page(self):
         # v4.152.2：幂等（同 _build_orchestrate_page）。
-        # 设置页是这批里最重的（实测首次构建 431ms），但也被验证脚本直接访问
         # （_verify_ui_model_v41490 读 self.agnes_text_combo）→ 幂等是必需的。
         from theme_qss import label_body, label_second, label_title
         from theme_qss import FONT_FAMILY
@@ -5868,7 +5861,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self._open_products_path(picked.data())
 
     # ==================== v4.129：旧产物归档 ====================
-    # 安全边界（个人文件铁律）：只读扫描 → 弹窗逐项列「源 → 目标」并勾选确认
     # → 执行前写完整映射清单（可回溯/还原）→ 同盘 os.replace 原子改名，失败即停。
 
     def _scan_archive_plan(self, pdir):
@@ -6216,7 +6208,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         gakt = QLabel("API Key")
         gakt.setStyleSheet(label_second(color_key="text", weight="semibold"))
         gakl.addWidget(gakt)
-        gakd = QLabel("用于认证的密钥，回车保存")
+        gakd = QLabel("用于认证的密钥，回车保存，并同步到当前匹配档位")
         gakd.setStyleSheet(label_micro())
         gakl.addWidget(gakd)
 
@@ -7269,6 +7261,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         现在：**只显示，不落盘**；真选（`activated`）才走 `_on_model_change(explicit=True)`。
         """
         names = list((self.cfg.get("model_profiles") or {}).keys())
+        self._active_settings_profile = ""
         if not names:
             return
         self.model_combo.blockSignals(True)
@@ -7278,6 +7271,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             nm, exact = self._match_model_profile()
             if nm:
                 self.model_combo.setCurrentIndex(names.index(nm))
+                self._active_settings_profile = nm
+                _matched = (self.cfg.get("model_profiles") or {}).get(nm) or {}
+                if _matched.get("api_key"):
+                    self.cfg["api_key"] = _matched["api_key"]
+                    self.api_key_edit.setText(_matched["api_key"])
                 if not exact:
                     log.info("主模型与档位「%s」仅 base_url 相同（model 有差异）：配置=%s 档位=%s"
                              "—— 按「沿用配置、不动档位」处理",
@@ -7313,15 +7311,41 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             log.warning("忽略非用户发起的模型切换（不写盘）：档位=%s", name)
             return
         _prev = (self.cfg.get("base_url"), self.cfg.get("model"))
+        if (_prev == (prof.get("base_url"), prof.get("model"))
+                and getattr(self, "_active_settings_profile", "") == name):
+            return
+        profiles = self.cfg.get("model_profiles") or {}
+        old_name = getattr(self, "_active_settings_profile", "") or ""
+        old_key = str(self.cfg.get("api_key") or "")
+        edited_key = self.api_key_edit.text().strip()
+        old_prof = profiles.get(old_name) if old_name else None
+        # 切离当前档位时，把尚未单独存档的旧全局 Key 归档到旧档位，避免切回时丢失。
+        if old_name and old_name != name and isinstance(old_prof, dict):
+            if edited_key != old_key:
+                old_prof["api_key"] = edited_key
+            elif old_key and not old_prof.get("api_key"):
+                old_prof["api_key"] = old_key
+        target_key = str(prof.get("api_key") or "")
+        if not target_key and (old_name == name or not old_name):
+            # 同档位重选不清空当前 Key；自定义端点切入内置档时保留全局 Key，避免丢配置。
+            target_key = edited_key
         self.cfg["base_url"] = prof["base_url"]
         self.cfg["model"] = prof["model"]
-        if prof.get("api_key"):
-            self.cfg["api_key"] = prof["api_key"]
-            self.api_key_edit.setText(self.cfg["api_key"])
+        self.cfg["api_key"] = target_key
+        self.api_key_edit.setText(target_key)
+        self._active_settings_profile = name
         self._save_cfg()
         log.info("用户切换模型档位：%s（model %s → %s；base_url %s → %s）",
                  name, _prev[1], self.cfg["model"], _prev[0], self.cfg["base_url"])
-        self.status_label.setText(f"已切换模型：{name}（{prof['model']}）")
+        status = f"已切换模型：{name}（{prof['model']}）"
+        if not target_key:
+            status += "；请填写并保存该档位 API Key"
+        elif (not prof.get("api_key") and not old_name and old_key):
+            status += "；该档位尚无专属 Key，当前保留全局 Key，请确认其适用于此服务"
+        lock = str(self.cfg.get("model_lock") or "")
+        if lock and lock not in ("__main__", name):
+            status += f"；当前对话仍锁定「{lock}」"
+        self.status_label.setText(status)
         try:
             self._fill_model_combo()      # 让工具栏 Auto/主模型标签同步刷新
         except Exception as e:
@@ -7330,10 +7354,21 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
     def _save_api_key(self):
         key = self.api_key_edit.text().strip()
         self.cfg["api_key"] = key
+        profile_name = getattr(self, "_active_settings_profile", "") or ""
+        profile = (self.cfg.get("model_profiles") or {}).get(profile_name)
+        if isinstance(profile, dict):
+            profile["api_key"] = key
         self._save_cfg()
+        try:
+            self._fill_model_combo()
+        except Exception as e:
+            log.debug("刷新模型档位状态失败: %s", e)
         # v4.205.0：保存结果是一次性确认，不需要常驻 —— 走 toast。
         if key:
-            toast("API Key 已保存", kind="success")
+            if profile_name and isinstance(profile, dict):
+                toast(f"API Key 已保存到「{profile_name}」档位", kind="success")
+            else:
+                toast("API Key 已保存", kind="success")
         else:
             toast("API Key 已清空，发送前请重新填写", kind="warn")
 
@@ -7381,7 +7416,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             self._export_keep_paths = False
 
     # v4.336.0：富格式导出族（_export_css / _md_to_html / _session_html_body /
-    # _export_md / _export_html / _export_pdf / _export_docx）整块外移到
     # ui_export_mixin.ChatExportMixin（守 ui.py < 10000 行红线）；入口 export_session 仍在上面。
 
     # ============ 发送流程 ============
@@ -7452,7 +7486,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if not clean_text and not has_images:
             return
         # v4.107：导演指令拦截——主对话框输入「改第3镜关键帧 / 主角换发型 / 合成成片 /
-        # 导演台进度」等，不进主控 Agent、不写主会话（与主对话模块零交集）。
         # 改为在聊天区渲染一条引导，提示去导演台底部「导演对话」条下指令。
         if clean_text and self._is_director_command(clean_text):
             self.input_box.clear()
@@ -8111,7 +8144,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._flush_render()  # v4.60o：冲刷待渲染定时器，避免末条消息重复插入
         self.input_box.setFocus()
         # 自动化任务：按这一轮的回复判定成功或失败，并在会话外面通知。
-        # v4.297.0：把 worker 记下的真因（token_budget / timeout / model_error …）
         # 带下去，面板不再把一切可续停止笼统说成「中途停了」。
         _stop_reason = str(getattr(w, "_resumable_reason", "") or "")
         self._finish_automation_run(stopped=bool(resumable), stop_reason=_stop_reason)
@@ -8485,7 +8517,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                          else ("image" if _has_img_call
                                else ("force_complex" if force_complex else "")))
         # v4.125 M-08：角色级模型覆盖——军团角色卡「模型」字段填了 model_profiles
-        # 里的档位名时，该成员的所有调用锁定到该档位（原先收了字段从不使用，
         # 是死控件）。档位无效（缺 key/不存在）则回落全局路由，绝不静默跳通道。
         _ov = (model_override or "").strip()
         _ov_prof = None
@@ -8635,7 +8666,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 self._last_tool_choice = "force:" + str(force_tool)
         elif _refuse_tools:
             # v4.100：用户明确要求"不调工具/纯聊天"且其后无新工具指令时，
-            # 本轮彻底禁止调工具（即便命中工具意图也尊重用户约束），避免
             # 闲聊被 remember 等工具自发调用打断。
             body["tool_choice"] = "none"
             self._last_tool_choice = "none(refuse)"
@@ -8645,7 +8675,6 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             body["tool_choice"] = "required"
             self._last_tool_choice = "required"
         # v4.102 fix12：请求 usage 统计——多数 OpenAI 兼容通道在末个 chunk 返回 usage。
-        # 少数通道不认识该参数会返回 400，下方 _stream_once 会自动去掉参数重试一次，
         # 因此新增参数永远不会让原本能跑通的调用失败。
         body["stream_options"] = {"include_usage": True}
         # 长任务每轮都会重新发送完整对话；启动时的历史上限无法
