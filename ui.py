@@ -153,18 +153,11 @@ DELIVERY_COLORS = {
     "file":  ("delivery_blue", "accent"),
 }
 
-# v4.198.0 二期：导航分组（**纯视觉**，绝不能改变 nav_defs 的顺序）
-#
-# 为什么分组必须写成「组名 → 成员名单」而不是直接改 nav_defs 的顺序：
-#   nav_defs 的顺序和 main_stack 的页面顺序是**同一个序列** ——
-#   `_switch_nav(idx) -> main_stack.setCurrentIndex(idx + 1)`（首页占 index 0）。
-#   按「好看」重排导航项，军团页就会静默串页。分组只加组标题与间距，
-#   成员顺序仍以 nav_defs 为准（`tests/test_nav_ia_198.py` A4 钉死：展平必须逐项相等）。
-#
-# 想新增导航项时：① 按序插进 nav_defs；② 把名字加进下面对应组的成员元组；
-# ③ 探针会自动校验两边一致 —— 只改一处会判红。
-# v4.264.0：对话单独露出；协作 / 创作 / 系统默认收进「更多」。
-# 展平顺序必须仍等于 nav_defs（test_nav_ia_198 A4）。
+# v4.198.0 二期：导航分组（纯视觉，绝不能改变 nav_defs 顺序）。
+# 分组写成「组名 → 成员名单」而非重排 nav_defs：其顺序 == main_stack 页面顺序
+# （`_switch_nav(idx) -> setCurrentIndex(idx+1)`），重排会静默串页；展平逐项相等
+# 由 test_nav_ia_198 A4 钉死。新增项：①插 nav_defs ②加成员元组，探针校验一致。
+# v4.264.0：对话单独露出；协作 / 创作 / 系统默认收进「更多」。展平仍等于 nav_defs。
 NAV_GROUPS = (
     ("对话", ("对话",)),
     ("协作", ("编排", "军团")),
@@ -972,6 +965,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         self._build_deliverables()
         split.addWidget(self.deliverables)
         split.setStretchFactor(1, 0)
+        split.setCollapsible(0, False)
+        split.setCollapsible(1, False)
+        split.handle(1).setToolTip("拖动调整交付物面板宽度")
         split.setSizes([980, 260])
 
         chat_layout = QVBoxLayout(self.chat_page)
@@ -1346,6 +1342,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         聚焦时边框不变色（焦点联动死代码）。现两段逻辑合一，同类仅此一个定义。
         """
         from PySide6.QtCore import QEvent
+        if (obj is getattr(self, "_welcome_cards_host", None)
+                and event.type() == QEvent.Resize):
+            self._relayout_welcome_cards()
         if getattr(self, "_input_frame", None) is not None and obj is getattr(self, "input_box", None):
             if event.type() == QEvent.FocusIn:
                 self._input_frame.setStyleSheet(
@@ -1759,7 +1758,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         lay, _, _ = build_workspace_shell(
             page, "小说一条龙 · 编排",
             "爆款雷达 → 选题验证 → 成稿 → 审稿 → 定稿。短篇按目标字数一次生成，长篇按章续写；"
-            "雷达给出切入点后需先选择，运行中可暂停并补充意见。")
+            "雷达给出切入点后需先选择，运行中可暂停并补充意见。",
+            scroll=True)
 
         cfg_card, cfg_lay = workspace_card()
         topic_label = QLabel("创作主题")
@@ -3763,8 +3763,18 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         #   文件对账 / 生图 / 数字人视频 / 军团编排，这几项藏得深，不摆出来等于没有。
         #   （真要写一篇文章，输入框就在下面，不需要一张卡提醒。）
         # 图标直接复用导航图标集 _NAV_ICONS，不新增绘制代码。
-        cards_row = QHBoxLayout()
-        cards_row.setSpacing(14)
+        cards_host = QWidget()
+        cards_host.setStyleSheet("background:transparent;")
+        cards_grid = QGridLayout(cards_host)
+        cards_grid.setContentsMargins(0, 0, 0, 0)
+        cards_grid.setHorizontalSpacing(14)
+        cards_grid.setVerticalSpacing(10)
+        for _col in range(4):
+            cards_grid.setColumnStretch(_col, 1)
+        self._welcome_cards_host = cards_host
+        self._welcome_cards_grid = cards_grid
+        self._welcome_cards_columns = 0
+        cards_host.installEventFilter(self)
 
         card_data = [
             ("blue",   "文档", "文件对账", "核对表格差异"),
@@ -3816,12 +3826,30 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             card_lay.addLayout(txt_row, 1)
             card.clicked.connect(self._on_welcome_card)
             self.welcome_cards.append(card)
-            cards_row.addWidget(card, 1)
 
-        scl.addLayout(cards_row)
+        scl.addWidget(cards_host)
+        self._relayout_welcome_cards()
         scl.addStretch(1)
         scroll.setWidget(scroll_content)
         wl.addWidget(scroll)
+
+    def _relayout_welcome_cards(self):
+        """欢迎页能力卡：宽窗口四列，窄窗口两列，避免固定横排挤压文字。"""
+        grid = getattr(self, "_welcome_cards_grid", None)
+        host = getattr(self, "_welcome_cards_host", None)
+        cards = getattr(self, "welcome_cards", None)
+        if grid is None or host is None or not cards:
+            return
+        columns = 4 if host.width() >= 900 else 2
+        if columns == getattr(self, "_welcome_cards_columns", 0):
+            return
+        while grid.count():
+            grid.takeAt(0)
+        for col in range(4):
+            grid.setColumnStretch(col, 1 if col < columns else 0)
+        for index, card in enumerate(cards):
+            grid.addWidget(card, index // columns, index % columns)
+        self._welcome_cards_columns = columns
 
     def _refresh_recent_on_welcome(self):
         """刷新侧栏最近会话（方法名保留，兼容既有调用与空态判据）。"""
@@ -4215,6 +4243,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         """v4.198.0：窄屏自动折叠侧栏（DESIGN.md §8 此前只写在规范里，代码没做）。"""
         try:
             self._set_sidebar_collapsed(self.width() < NAV_COLLAPSE_WIDTH)
+        except Exception:
+            pass
+        try:
+            self._relayout_welcome_cards()
         except Exception:
             pass
         try:
@@ -5331,12 +5363,14 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         bubble = self._fmt_bubble("assistant", self._streaming_text)
         self.chat_view.update_stream(bubble)
 
-    # ============ 交付物面板 (260px) ============
+    # ============ 交付物面板（可调宽度） ============
     def _build_deliverables(self):
         from theme_qss import scroll_transparent
         from theme_qss import label_title
         self.deliverables = QWidget()
-        self.deliverables.setFixedWidth(260)
+        self.deliverables.setMinimumWidth(220)
+        self.deliverables.setMaximumWidth(340)
+        self.deliverables.setToolTip("可拖动左侧分隔线调整面板宽度")
         self.deliverables.setStyleSheet(
             f"QWidget#dvWidget{{background-color:{THEME['sidebar']};border:none;}}")
         self.deliverables.setObjectName("dvWidget")
@@ -5389,61 +5423,33 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         dv.addWidget(self.dv_empty_hint)
         dv.addSpacing(8)
 
-        # 底部按钮（参考设计稿 .right-actions）
-        # v4.86 修复：打开「真正的产物文件夹」= config.PRODUCTS_DIR
-        # （~/Documents/小臭玩AI/产物，图片/截图/视频/workspace 统一落点），
-        # 而非小臭程序目录 APP_DIR。
-        open_dir_btn = QPushButton("打开产物文件夹")
-        open_dir_btn.setFixedHeight(38)
-        open_dir_btn.setStyleSheet(
-            f"QPushButton{{"
-            f"background:transparent;"
-            f"border:1.5px solid {THEME['border']};"
-            f"border-radius:10px;"
-            f"color:{THEME['dim']};font-size:13px;font-weight:500;"
-            f"padding:0 12px;text-align:left;"
-            f"}}"
+        # 目录打开与归档是低频操作，收进一个菜单，给交付物列表留出更多空间。
+        product_actions_btn = QPushButton("产物操作　⋯")
+        product_actions_btn.setFixedHeight(36)
+        product_actions_btn.setToolTip("打开产物目录、军团/图表目录，或归档旧产物")
+        product_actions_btn.setStyleSheet(
+            f"QPushButton{{background:transparent;border:1px solid {THEME['border']};"
+            f"border-radius:10px;color:{THEME['dim']};font-size:13px;padding:0 12px;"
+            f"text-align:left;}}"
             f"QPushButton:hover{{background:{THEME['panel2']};color:{THEME['text']};"
-            f"border-color:{THEME['border_highlight']};}}"
-        )
-        open_dir_btn.clicked.connect(self._on_open_products_dir)
-        dv.addWidget(open_dir_btn)
+            f"border-color:{THEME['border_highlight']};}}")
 
-        # v4.162.x：产物分叉入口——军团报告(LEGION_DIR)与图表(charts/)不在统一产物目录，
-        # 此前从 UI 找不到；补一个下拉，从交付物面板直接打开这两类产物。
-        other_dir_btn = QPushButton("打开军团 / 图表目录 ▾")
-        other_dir_btn.setFixedHeight(38)
-        other_dir_btn.setStyleSheet(
-            f"QPushButton{{"
-            f"background:transparent;"
-            f"border:1.5px solid {THEME['border']};"
-            f"border-radius:10px;"
-            f"color:{THEME['dim']};font-size:13px;font-weight:500;"
-            f"padding:0 12px;text-align:left;"
-            f"}}"
-            f"QPushButton:hover{{background:{THEME['panel2']};color:{THEME['text']};"
-            f"border-color:{THEME['border_highlight']};}}"
-        )
-        other_dir_btn.clicked.connect(self._on_open_other_products_menu)
-        dv.addWidget(other_dir_btn)
+        def _show_product_actions():
+            menu = QMenu(product_actions_btn)
+            menu.addAction("打开产物文件夹", self._on_open_products_dir)
+            other_menu = menu.addMenu("军团 / 图表目录")
+            for _name, _path in self._other_product_directories():
+                _action = other_menu.addAction(_name)
+                _action.triggered.connect(
+                    lambda _checked=False, path=_path: self._open_products_path(path))
+            menu.addSeparator()
+            archive_action = menu.addAction("归档旧产物…", self._on_archive_products)
+            archive_action.setToolTip(
+                "只读预览待归档项目，确认后才按日期与项目归档")
+            menu.exec(product_actions_btn.mapToGlobal(QPoint(0, product_actions_btn.height())))
 
-        # v4.129：把根目录散落的旧产物按「日期/项目」归档（只读预览 → 勾选确认 → 才动）
-        archive_btn = QPushButton("归档旧产物")
-        archive_btn.setFixedHeight(38)
-        archive_btn.setStyleSheet(
-            f"QPushButton{{"
-            f"background:transparent;"
-            f"border:1.5px solid {THEME['border']};"
-            f"border-radius:10px;"
-            f"color:{THEME['dim']};font-size:13px;font-weight:500;"
-            f"padding:0 12px;text-align:left;"
-            f"}}"
-            f"QPushButton:hover{{background:{THEME['panel2']};color:{THEME['text']};"
-            f"border-color:{THEME['border_highlight']};}}"
-        )
-        archive_btn.setToolTip("把产物根目录里散落的旧文件/目录，按修改日期归到 产物/YYYY-MM-DD/<项目>/ 下")
-        archive_btn.clicked.connect(self._on_archive_products)
-        dv.addWidget(archive_btn)
+        product_actions_btn.clicked.connect(_show_product_actions)
+        dv.addWidget(product_actions_btn)
 
         clear_btn = QPushButton("清空")
         clear_btn.setFixedHeight(38)
@@ -5773,56 +5779,52 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         生成类工具（生图/截图/视频/跑代码）统一落此目录。"""
         pdir = getattr(config, "PRODUCTS_DIR", None) or os.path.join(
             os.path.expanduser("~"), "Documents", "小臭玩AI", "产物")
+        self._open_products_path(pdir)
+
+    def _other_product_directories(self):
+        """列出统一产物目录之外的可打开目录。"""
+        items = []
         try:
-            os.makedirs(pdir, exist_ok=True)
+            import legion
+            legion_dir = getattr(legion, "LEGION_DIR", None)
+        except Exception:
+            legion_dir = None
+        if legion_dir:
+            items.append(("军团产物目录", legion_dir))
+        items.append(("图表目录", os.path.join(
+            os.path.expanduser("~"), "Documents", "小臭玩AI", "charts")))
+        return items
+
+    def _open_products_path(self, path):
+        """确保产物目录存在后交给系统文件管理器打开。"""
+        try:
+            os.makedirs(path, exist_ok=True)
         except Exception:
             pass
-        if os.path.exists(pdir):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(pdir))
+        if os.path.exists(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
         else:
-            self.status_label.setText(f"产物目录不可用：{pdir}")
+            self.status_label.setText(f"目录不可用：{path}")
 
-    def _on_open_other_products_menu(self):
+    def _on_open_other_products_menu(self, anchor=None):
         """v4.162.x：产物分叉入口——弹出菜单打开军团产物目录 / 图表目录。
         这两类不在统一产物目录（军团报告在 LEGION_DIR，图表在 charts/），
         此前从 UI 找不到；补入口便于直接打开。底层目录不动（不迁移）。"""
         from PySide6.QtWidgets import QMenu
         from PySide6.QtCore import QPoint
         menu = QMenu(self)
-        items = []  # (显示名, 绝对路径)
-
-        # 军团产物目录（LEGION_DIR，受 XC_LEGION_DIR 改道；含 legion_reports 等）
-        try:
-            import legion
-            _ld = getattr(legion, "LEGION_DIR", None)
-        except Exception:
-            _ld = None
-        if _ld:
-            items.append(("军团产物目录", _ld))
-
-        # 图表目录（chart_generator._charts_dir 同款路径）
-        _cd = os.path.join(os.path.expanduser("~"), "Documents", "小臭玩AI", "charts")
-        items.append(("图表目录", _cd))
-
+        items = self._other_product_directories()
         if not items:
             return
         for name, path in items:
             a = menu.addAction(name)
             a.setData(path)
-        btn = self.sender()
-        pos = btn.mapToGlobal(QPoint(0, btn.height())) if btn else \
+        btn = anchor if isinstance(anchor, QWidget) else self.sender()
+        pos = btn.mapToGlobal(QPoint(0, btn.height())) if isinstance(btn, QWidget) else \
             self.mapToGlobal(self.rect().bottomLeft())
         picked = menu.exec(pos)
         if picked:
-            path = picked.data()
-            try:
-                os.makedirs(path, exist_ok=True)
-            except Exception:
-                pass
-            if os.path.exists(path):
-                QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-            else:
-                self.status_label.setText(f"目录不可用：{path}")
+            self._open_products_path(picked.data())
 
     # ==================== v4.129：旧产物归档 ====================
     # 安全边界（个人文件铁律）：只读扫描 → 弹窗逐项列「源 → 目标」并勾选确认

@@ -551,6 +551,23 @@ if os.path.isfile(FIXTURE):
         }),
     }
 
+    # v4.348.0：欢迎页能力卡窄窗口两列 / 交付物面板操作收进菜单+可拖宽 / 编排页纵向滚动。
+    # 迁移侧 = 三个旧底部按钮（打开产物 / 军团图表 / 归档）合并为一个「产物操作」按钮；
+    # 新增侧 = 卡片宿主透明底 + 新产物操作按钮样式。按冻结基线多重集实测登记。
+    KNOWN_ADDITIONS_348 = {
+        "ui.py": collections.Counter({
+            ('', '{"background": "transparent"}'): 1,
+            ('QPushButton', '{"background": "transparent", "border": "1px solid #E5E7EB", "border-radius": "10px", "color": "#5F6368", "font-size": "13px", "padding": "0 12px", "text-align": "left"}'): 1,
+        }),
+    }
+    KNOWN_MIGRATIONS_348 = {
+        "ui.py": collections.Counter({
+            ('', '{"QPushButton": "hover"}'): 2,
+            ('QPushButton', '{"background": "transparent", "border": "1.5px solid #E5E7EB", "border-radius": "10px", "color": "#5F6368", "font-size": "13px", "font-weight": "500", "padding": "0 12px", "text-align": "left"}'): 3,
+            ('QPushButton:hover', '{"background": "#F1F3F4", "border-color": "#D2D5DA", "color": "#202124"}'): 2,
+        }),
+    }
+
 
     files = sorted(set(before) | set(after))
     for fn in files:
@@ -566,14 +583,16 @@ if os.path.isfile(FIXTURE):
                  + KNOWN_MIGRATIONS_301.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_344.get(fn, collections.Counter())
                  + KNOWN_MIGRATIONS_346.get(fn, collections.Counter())
-                 + KNOWN_MIGRATIONS_347.get(fn, collections.Counter()))
+                 + KNOWN_MIGRATIONS_347.get(fn, collections.Counter())
+                 + KNOWN_MIGRATIONS_348.get(fn, collections.Counter()))
         # known_add 通道：既吸收「同词条 +1 实例」，也吸收 v4.216 搬入侧（新文件词条）
         known_add = (KNOWN_ADDITIONS.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_300.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_301.get(fn, collections.Counter())
                      + KNOWN_ADDITIONS_345.get(fn, collections.Counter())
                      + KNOWN_MIGRATION_TARGETS_216.get(fn, collections.Counter())
-                     + KNOWN_ADDITIONS_347.get(fn, collections.Counter()))
+                     + KNOWN_ADDITIONS_347.get(fn, collections.Counter())
+                     + KNOWN_ADDITIONS_348.get(fn, collections.Counter()))
 
         # 扣掉已登记的有意迁移后，剩下的差异必须为零
         rest_before = cb - ca - known
