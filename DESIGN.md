@@ -207,6 +207,29 @@
 用在"边框色渐变"上需要逐帧重设整份 QSS，每帧触发一次全量样式重算，代价远大于收益。
 减少同时变化的属性数量，是零成本且和现有决策不冲突的解法。
 
+#### 4.1.2 自设样式表的控件，必须给自己的 tooltip 补规则（v4.356.0）
+
+**Qt 的样式表作用域是「就近生效」而不是「逐层合并」**：某个控件一旦自己调了
+`setStyleSheet(...)`，样式解析就下沉到该控件自己的表，祖先链（窗口级 `ChatWindow`、
+应用级 `QApplication`）里的 `QToolTip{}` 规则**不再参与解析**。
+
+后果不是"样式稍微弱一点"，而是 **tooltip 完全回落调色板默认态**——本机实测是纯黑底
+`#000000` + 深灰字，几乎看不清（会话行悬停取证：黑框暗像素 17471，角落像素 `(0,0,0)`）。
+而 Qt 默认调色板本身 `ToolTipBase = #f3f3f3` 是浅灰，说明这不是"调色板就是黑的"，
+纯粹是规则没生效。
+
+- **规则**：凡「自己 `setStyleSheet` **且** `setToolTip`」的控件，样式表尾部拼上
+  `theme_qss.tooltip_qss()`。当前两处在用：欢迎页快捷卡、左侧会话行。
+- **唯一真源**：`theme_qss.tooltip_qss()`。别在调用点手写 QToolTip 片段——导演台卡片
+  `ui.py:_dv_make_card` 早前手写过一版，是这波收口前的历史遗留；新增控件一律走函数。
+- **别只设 `background`**：Qt 6 里 QToolTip 的圆角与内边距要靠 `border` + `border-radius`
+  一起给，只给 background 时圆角消失，变成直角黑框。
+- **注意 `QToolTip` 是独立顶层窗口**，不继承主窗口 QSS，所以应用级那条规则（`main.py`
+  的 `app.setStyleSheet`）仍然必要，它管的是"没有自设样式表的普通控件"。
+
+判据：`tests/test_tooltip_scope_356.py`（20 条）。C 层是真机渲染像素，并带**裸控件反证**
+（不拼规则的对照组实测 `edge=#000000 lightness=0`），确保判据不是负负得正。
+
 ### 4.2 输入控件（QLineEdit / QTextEdit / QComboBox）
 
 - `border:1px solid border; border-radius:8px; padding:8px 10px; font-size:13px; color:text;`

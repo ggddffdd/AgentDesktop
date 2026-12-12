@@ -298,6 +298,27 @@ def scroll_transparent() -> str:
     return "QScrollArea{border:none;background:transparent;}"
 
 
+def tooltip_qss() -> str:
+    """QToolTip 全局样式（v4.356.0 收口）。
+
+    **为什么需要一个函数而不是只写在 app 级**：Qt 的样式表作用域是「控件自己设了
+    setStyleSheet，样式解析就下沉到该控件的表」，祖先链（含 ChatWindow 与 app 级）
+    的 `QToolTip{}` 规则**不再参与解析** → tooltip 回落 QPalette 默认态，本机表现为
+    纯黑底 + 深灰字，几乎看不清（实测像素取证，取色见 CHANGELOG v4.356.0）。
+
+    所以凡是「自己 setStyleSheet **又** setToolTip」的控件，都要把本函数拼进自己的
+    样式表尾部。`ui.py` 的 `_dv_make_card` 早在收口前就用同款绕法，本函数是把它固化。
+
+    ⚠️ 别改成只设 `background`：Qt 6 里 QToolTip 的圆角/内边距要靠 border+border-radius
+    一起给，只给 background 时圆角会消失（变成直角黑框）。
+    """
+    return (
+        f"QToolTip{{background:{THEME['card']};color:{THEME['text']};"
+        f"border:1px solid {THEME['border']};border-radius:8px;"
+        f"padding:8px 12px;font-size:12px;}}"
+    )
+
+
 def chk_style() -> str:
     """复选框。源自 director_panel.py `_chk_style`（L220）。
 

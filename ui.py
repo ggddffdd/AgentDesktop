@@ -3770,11 +3770,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             _ic = QColor(card_icon_color)
             chip_bg = (f"rgba({_ic.red()},{_ic.green()},{_ic.blue()},0.12)"
                        if _ic.isValid() else THEME["card_blue_bg"])
-            # v4.355.0：hover 只改边框色，不动背景 —— 两个属性同时跳会闪
+            from theme_qss import tooltip_qss   # v4.355.0 hover 只改边框；v4.356.0 补 QToolTip 防黑底
             card.setStyleSheet(
                 f"QPushButton{{background:{THEME['card']};"
                 f"border:1px solid {THEME['border']};border-radius:10px;text-align:left;}}"
-                f"QPushButton:hover{{border-color:{THEME['accent']};}}")
+                f"QPushButton:hover{{border-color:{THEME['accent']};}}" + tooltip_qss())
 
             card_lay = QHBoxLayout(card)
             card_lay.setContentsMargins(12, 6, 10, 6)
@@ -3858,10 +3858,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             row.setCursor(Qt.PointingHandCursor)
             row.setContextMenuPolicy(Qt.CustomContextMenu)
             row.setToolTip("点击继续对话；右键可重命名、置顶或删除")
-            row.setStyleSheet(
-                f"QPushButton{{background:{THEME['card_blue_bg'] if active else 'transparent'};"
+            from theme_qss import tooltip_qss   # v4.356.0：自设样式表后祖先 QToolTip 规则失效会黑底，补回
+            row.setStyleSheet(f"QPushButton{{background:{THEME['card_blue_bg'] if active else 'transparent'};"
                 f"border:none;border-radius:8px;text-align:left;padding:0;}}"
-                f"QPushButton:hover{{background:{THEME['sidebar_hover']};}}")
+                f"QPushButton:hover{{background:{THEME['sidebar_hover']};}}" + tooltip_qss())
             rl = QHBoxLayout(row)
             rl.setContentsMargins(10, 5, 10, 5)
             rl.setSpacing(0)

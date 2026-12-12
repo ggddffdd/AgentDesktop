@@ -585,7 +585,18 @@ if os.path.isfile(FIXTURE):
         "ui.py": collections.Counter({}),
     }
     KNOWN_ADDITIONS_355 = {
-        "ui.py": collections.Counter({}),
+        "ui.py": collections.Counter({
+            # v4.356.0：tooltip 样式作用域收口。欢迎卡与会话行都自设 setStyleSheet，
+            # 祖先链的 QToolTip 规则不再参与解析 → tooltip 回落成纯黑底（实测取证）。
+            # 两处都拼上 theme_qss.tooltip_qss()，产出同一 (sel, props) 词条 → 实例 +1。
+            # 属「新增控件实例」非样式走样：色值全部取 THEME token，无写死色值。
+            # 注意：本波同时把 tooltip_qss 加进 _qss_scan_lib.QSS_FUNCS 白名单——
+            # 之前它不在白名单，eval_expr 求不出 → **整条 setStyleSheet 从快照消失**，
+            # 那两条语句会变成护栏盲区（以后写死色值也没人拦）。白名单补上才看得到这条。
+            ('QToolTip', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB",'
+                         ' "border-radius": "8px", "color": "#202124",'
+                         ' "font-size": "12px", "padding": "8px 12px"}'): 1,
+        }),
     }
 
 

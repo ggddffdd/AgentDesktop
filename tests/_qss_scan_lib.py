@@ -22,7 +22,7 @@ QSS_FUNCS = {
     "label_title_xl", "qc_skip_banner", "gap", "fs",
     "btn_primary", "btn_secondary", "btn_outline", "btn_danger",
     "btn_small", "btn_dialog", "edit_style", "input_style",
-    "combo_style", "chk_style", "scroll_transparent",
+    "combo_style", "chk_style", "scroll_transparent", "tooltip_qss",
 }
 
 SCAN_TARGETS = (
