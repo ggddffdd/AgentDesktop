@@ -1764,7 +1764,14 @@ class LegionWindow(QWidget):
     def _build_ui(self):
         root = QHBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(16)
+        root.setSpacing(0)
+        panes = QSplitter(Qt.Horizontal)
+        panes.setChildrenCollapsible(False)
+        panes.setHandleWidth(12)
+        panes.setStyleSheet(
+            f"QSplitter::handle{{background:transparent;}}"
+            f"QSplitter::handle:hover{{background:{THEME['border_highlight']};}}")
+        root.addWidget(panes)
 
         # 左栏：项目列表
         left = QWidget()
@@ -1772,7 +1779,8 @@ class LegionWindow(QWidget):
         left.setStyleSheet(
             f"QWidget#legionProjectPane{{background:{THEME['card']};"
             f"border:1px solid {THEME['border']};border-radius:12px;}}")
-        left.setFixedWidth(240)
+        left.setMinimumWidth(180)
+        left.setMaximumWidth(320)
         lv = QVBoxLayout(left)
         lv.setContentsMargins(12, 12, 12, 12)
         lv.setSpacing(8)
@@ -1787,7 +1795,7 @@ class LegionWindow(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{THEME['faint']};font-size:12px;padding:4px 2px;")
         lv.addWidget(hint)
-        root.addWidget(left)
+        panes.addWidget(left)
 
         # 右栏：波次编排 + 运行
         right = QWidget()
@@ -1959,7 +1967,11 @@ class LegionWindow(QWidget):
 
         self._style_tabs()
         self._toggle_orch_tab(False)             # 默认藏编排 tab
-        root.addWidget(right_container, 1)
+        panes.addWidget(right_container)
+        panes.setStretchFactor(0, 0)
+        panes.setStretchFactor(1, 1)
+        panes.setSizes([240, 800])
+        panes.handle(1).setToolTip("拖动调整项目列表与工作区宽度")
 
     def _toggle_orch_tab(self, on):
         """⚙️ 开关：显示/隐藏「编排」高级页 tab。开着时编排序号仍为 3。"""

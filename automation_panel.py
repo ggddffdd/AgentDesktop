@@ -421,8 +421,12 @@ def _make_card(app, task):
     chk.toggled.connect(lambda on, tid=task["id"]: _toggle(app, tid, on))
     row1.addWidget(chk)
 
-    name = QLabel(task.get("name", "未命名"))
+    task_name = task.get("name", "未命名")
+    name = QLabel(task_name)
     name.setStyleSheet(label_title())
+    name.setMinimumWidth(0)
+    name.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+    name.setToolTip(task_name)
     row1.addWidget(name)
 
     action = task.get("action", auto.ACT_REMIND)

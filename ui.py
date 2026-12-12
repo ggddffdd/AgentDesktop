@@ -1345,6 +1345,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if (obj is getattr(self, "_welcome_cards_host", None)
                 and event.type() == QEvent.Resize):
             self._relayout_welcome_cards()
+        if (event.type() == QEvent.Resize
+                and any(entry["host"] is obj for entry in
+                        getattr(self, "_tool_category_layouts", []))):
+            self._relayout_tool_category(obj)
         if getattr(self, "_input_frame", None) is not None and obj is getattr(self, "input_box", None):
             if event.type() == QEvent.FocusIn:
                 self._input_frame.setStyleSheet(
@@ -3051,12 +3055,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 self._automation_prev_sid = None
             self.store.switch(session.sid)
             self.store.save()
-            # v4.297.0：不再主动抢页。任务在专属会话里跑，跨视图 toast 会通知；
-            # 用户停在哪个页面就留在哪，想看进度自己点过去。
-            # v4.303.0：这里不再触发渲染。切 active 到几百条的 auto_{id} 后
-            # 立刻全量重建 DOM 是启动期 AppHang 的直接来源；后台渲染统一由
-            # _render_messages 的自动化分支跳过，用户点进去时再按需渲染。
-            # v4.215.0：_agent_run 据此应用受限工具集（full_tools=True 除外）
+            # v4.297：不抢页，任务在专属会话跑、toast 通知，用户停哪留哪。v4.303：不触发
+            # 渲染——切 active 到几百条 auto_{id} 后重建 DOM 是启动期 AppHang 来源，
+            # 渲染由 _render_messages 自动化分支跳过、点进去再渲染。v4.215：_agent_run 据此应用受限工具集
             self._auto_task_active = task
             # 锁必须在 worker 启动前置上，同一次 tick 里的下一个任务才会让路。
             self._automation_lock = (task.get("id") or "").strip() or "run"
@@ -3178,6 +3179,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
         cats = {}
         order = []
+        self._tool_category_layouts = []
         for sk in self._skills:
             c = sk.get("category", "其他")
             cats.setdefault(c, []).append(sk)
@@ -3208,6 +3210,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             skill_grid.setVerticalSpacing(10)
             skill_grid.setColumnStretch(0, 1)
             skill_grid.setColumnStretch(1, 1)
+            skill_cards = []
             for i, sk in enumerate(cats[c]):
                 skill_card = QFrame()
                 skill_card.setMinimumHeight(82)
@@ -3236,9 +3239,33 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                     f"background:transparent;border:none;")
                 skill_lay.addWidget(desc)
                 skill_grid.addWidget(skill_card, i // 2, i % 2)
+                skill_cards.append(skill_card)
             category_lay.addLayout(skill_grid)
+            self._tool_category_layouts.append({
+                "host": category_card, "grid": skill_grid,
+                "cards": skill_cards, "columns": 2})
+            category_card.installEventFilter(self)
             categories_lay.addWidget(category_card)
         categories_lay.addStretch(1)
+
+    def _relayout_tool_category(self, category_card):
+        """工具箱卡片宽内容区两列，窄内容区单列，避免技能说明挤成窄条。"""
+        layouts = getattr(self, "_tool_category_layouts", [])
+        entry = next((item for item in layouts
+                      if item["host"] is category_card), None)
+        if not entry:
+            return
+        columns = 2 if category_card.width() >= 700 else 1
+        if columns == entry["columns"]:
+            return
+        grid = entry["grid"]
+        while grid.count():
+            grid.takeAt(0)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1 if columns == 2 else 0)
+        for index, card in enumerate(entry["cards"]):
+            grid.addWidget(card, index // columns, index % columns)
+        entry["columns"] = columns
 
     def _on_tool_pick(self, sid):
         self._on_skill_pick(sid)
@@ -4004,13 +4031,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # ---- 功能导航（下标与 main_stack 保持一一对应）----
         self.nav_buttons = []
         self._nav_group_labels = []   # v4.198.0：组标题（折叠时隐藏）
-        # 面板挂载范式（整合工作台）：
-        #   nav_defs 顺序 == main_stack 页面顺序（首页占 index 0，不在 nav 中）。
-        #   新增面板只需：① 在此按序插入 (label, icon)；② 在 _init_ui 的 main_stack
-        #   中按同一相对位置 addWidget 一个 QWidget 并调用其 _build_*_page；
-        #   ③ _build_*_page 内懒导入对应面板模块（如 digital_twin_panel）委托构建。
-        #   _switch_nav(idx) -> main_stack.setCurrentIndex(idx+1) 自动保持同步。
-        # v4.114：icon 字段改为 _NAV_ICONS 的中文 key（SVG 渲染），不再用 emoji
+        # 面板挂载范式：nav_defs 顺序 == main_stack 页面顺序（首页占 index 0 不在 nav）。
+        # 新增面板：①按序插入 (label, icon)；②_init_ui 的 main_stack 同位置 addWidget
+        # 并调 _build_*_page；③该方法内懒导入面板模块委托构建。_switch_nav 自动同步。
+        # v4.114：icon 改 _NAV_ICONS 中文 key（SVG），不用 emoji。
         nav_defs = [
             ("对话", "对话"),
             ("编排", "编排"),
@@ -4423,15 +4447,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if ext in (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"):
             self._attach_audio(p)
         else:
-            # v4.66：把附件复制进工作区 incoming/ 目录，并把相对路径写进消息，
-            # 这样 read_file 能按相对路径直接找到它。否则只剩文件名，模型会去
-            # dist 目录瞎找 → "文件不存在"，进而用 run_command 反复搜、刷屏。
-            # v4.102 hotfix：Windows 文件名禁止 \ / : * ? " < > | 等字符，用户原
-            # 文件名（如「涉密岗用AI | 一定要死守的3道脱敏底线✅.png」含竖线）会
-            # 导致 shutil.copy2 抛非法字符异常、复制失败、图根本没进 incoming，
-            # 标记指向不存在的文件 → 视觉模型收不到图、静默无响应。复制前先清洗
-            # 非法字符，并重名去重避免覆盖；标记里用清洗后的名字，保证能对应上。
-            # v4.164.0：附件落 WORKSPACE_DIR（工作区），不再落 APP_DIR（dist）
+            # v4.66：附件复制进工作区 incoming/ 并写相对路径进消息，read_file 才能找到；
+            # 只留文件名会让模型去 dist 瞎找、刷屏。v4.102：复制前清洗 Windows 非法字符
+            # （\ / : * ? " < > |）并重名去重，否则 copy2 抛异常、图没进 incoming、
+            # 标记指向不存在文件 → 视觉模型静默无响应。v4.164：落 WORKSPACE_DIR 非 APP_DIR。
             inc_dir = os.path.join(WORKSPACE_DIR, "incoming")
             try:
                 os.makedirs(inc_dir, exist_ok=True)
@@ -7807,15 +7826,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             "args": _clip(entry.get("args", ""), 300),
             "result": _clip(entry.get("result", ""), 500),
         }, "tool")
-        # v4.195 批⑨：把证据编号一并落库。
-        #
-        # 这一步是根治的关键接口：result 被裁到 500 后，**任何依赖它的回验都只能
-        # 看到冰山一角**（批⑤/⑦ 之所以要绕道去读 args 的 offset/limit 才能判
-        # 「读完没有」，根因就在这里）。现在补上 evidence_id —>
-        # 后续回验改走 Evidence Registry 取完整原文，不再受 500 字符限制。
-        #
-        # 保守起见 result 字段**保持原样**：既有的批③/④/⑤/⑦/⑧ 都读它，
-        # 一动就会全量回归红。新增字段不动旧字段 = 零回归。
+        # v4.195 批⑨：证据编号落库。result 被裁到 500 后依赖它的回验只能看到冰山一角
+        # （批⑤/⑦ 绕道读 args 的 offset/limit 判「读完没有」即因此）。补 evidence_id，
+        # 后续回验走 Evidence Registry 取完整原文。result 字段保持原样：批③/④/⑤/⑦/⑧
+        # 都读它，新增字段不动旧字段 = 零回归。
         _eid = entry.get("evidence_id")
         if _eid:
             rec["evidence_id"] = int(_eid)
@@ -8555,12 +8569,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 body["tools"] = tools
             except Exception:
                 pass
-        # ---- 层 3（v4.168.0）：模型调用前的最终保险 ----
-        # 即使用户手动开了 Agent 模式，若最后一句是纯评价 / 引用 / 咨询句，
-        # 也强制 tool_choice="none"。这一步同时挡住：
-        #   ① 非推理模型被 required 强制调用；
-        #   ② 推理模型看见全量 tools 后自行调用；
-        #   ③ 系统提示里「命中关键词必须调用」把模型带偏。
+        # ---- 层 3（v4.168）：调用前最终保险 ----
+        # 即使用户开了 Agent，末句是纯评价/引用/咨询句也强制 tool_choice="none"，
+        # 同时挡住：①非推理模型被 required 强调 ②推理模型见全量 tools 自调
+        # ③系统提示「命中关键词必须调用」带偏模型。
         _guard_block = ""
         if _last_user_text:
             try:
@@ -8764,14 +8776,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                             _content += delta["content"]
                             if on_delta:
                                 on_delta(_content)
-                        # v4.168.2（BUG 修）：**必须累积思考过程**。
-                        # DeepSeek 思考模式（deepseek-flash）要求：把该轮 assistant 消息
-                        # 回传时必须带上 `reasoning_content`，**缺字段一律 400**
-                        #   「The `reasoning_content` in the thinking mode must be
-                        #     passed back to the API.」
-                        # （空串也算带上，实测 T6 通过）。此前只收 content、
-                        # 出站白名单又把该字段筛掉 → 一旦历史里出现 assistant 消息，
-                        # 走 DeepSeek 通道的调用**从第二轮起必然 400**。
+                        # v4.168.2：必须累积思考过程。DeepSeek 思考模式要求 assistant 消息
+                        # 回传带 `reasoning_content`（空串也算带上），缺字段一律 400
+                        # 「The reasoning_content in the thinking mode must be passed back」。
+                        # 此前只收 content 又被出站白名单筛掉 → 历史含 assistant 即从第二轮 400。
                         if delta.get("reasoning_content"):
                             _reasoning += delta["reasoning_content"]
                         for tc in (delta.get("tool_calls") or []):
@@ -9447,12 +9455,9 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         if not text:
             return False
         t = text.lower()
-        # v4.168.0（BUG 修）：普通评价 / 引用 / 咨询句**先于一切**短路，不进 Agent。
-        #
-        # 根因：本函数下面的 _is_media_gen_request 只判「媒体对象词 + 动作词同现」，
-        # 「这个视频生成得真不错」三者皆中 → 被当成媒体生成请求 → 自动进 Agent
-        # → tool_choice=required → 真去生视频。修法不是再补词表，而是三层共用
-        # intent_guard 这条唯一判据（详见 intent_guard.py 模块头注释）。
+        # v4.168（BUG 修）：评价/引用/咨询句先于一切短路、不进 Agent。根因：
+        # _is_media_gen_request 只判「媒体对象词+动作词同现」，「这个视频生成得真不错」
+        # 被当成生成请求 → required → 真去生视频。修法：三层共用 intent_guard 唯一判据。
         try:
             import intent_guard as _ig
             if _ig.is_non_action_message(text):
@@ -9472,12 +9477,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # 主对话框不再进 Agent。故此处不再识别 _is_director_command。
         return any(h.lower() in t for h in self._ACTION_HINTS)
 
-    # v4.102 fix11：媒体生成组合词表——"生成/做/制作/创建 视频/口播/数字人/图"常被用户
-    # 分开写（如「生成口播视频」「做个数字人」「生成一段视频」），连写词表
-    # （生成视频/做视频/生视频）会漏判。这里用「媒体对象词 × 媒体动作词」同现判定。
-    # 注意：动作词收敛为明确的「生成/制作/做一段/做一个/来一段/出一段/合成/剪/拍」等，
-    # 刻意不放单字「做/出/配」——否则「视频号好难做」「我写了口播文案」这类纯陈述/分享
-    # 会被误判为媒体生成。媒体对象词也排除宽泛的「配音」单列（单用「配音」由连写词表管）。
+    # v4.102 fix11：媒体动作词常与对象词分开写（「生成口播视频」），连写词表漏判，
+    # 故用「媒体对象词 × 动作词」同现判定。动作词收敛为「生成/制作/做一段/做一个/
+    # 来一段/出一段/合成/剪/拍」，刻意不放单字「做/出/配」以免纯陈述误判；
+    # 对象词排除宽泛的「配音」单列（单用由连写词表管）。
     _MEDIA_OBJ_KW = ("视频", "短视频", "口播", "数字人", "数字分身", "旁白",
                      "图片", "海报", "插画", "头像", "混剪", "微电影", "短片",
                      "配音", "字幕")
