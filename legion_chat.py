@@ -20,6 +20,7 @@ import re
 import json
 import logging
 from ui import THEME
+from ui import _nav_icon_qicon   # v4.354.0：按钮图标去 emoji
 from datetime import datetime
 
 from PySide6.QtCore import Qt
@@ -246,7 +247,8 @@ class LegionChatPanel(QWidget):
         self.detail_btn.setToolTip("展开过程日志和失败原文")
         self.clear_btn = QPushButton("清空")
         self.auth_btn = QPushButton("授权弹窗")
-        self.stop_btn = QPushButton("⛔ 停止")
+        self.stop_btn = QPushButton(" 停止")
+        self.stop_btn.setIcon(_nav_icon_qicon("停止", THEME["text"], 15))
         self.send_btn = QPushButton("发送")
         self.auth_btn.setEnabled(False)   # 仅授权待决时可点（兜底入口）
         self.auth_btn.setToolTip("用按钮完成这次授权（与在对话框说话二选一）；"

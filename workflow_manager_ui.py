@@ -12,6 +12,7 @@ import json
 import uuid
 import config as cfg_mod_wf
 from ui import THEME
+from ui import _nav_icon_qicon   # v4.354.0：按钮图标去 emoji
 import logging
 from PySide6.QtWidgets import (
     QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout, QListWidget,
@@ -161,8 +162,10 @@ class TemplateEditor(QDialog):
         b_add = QPushButton("添加步骤")
         b_edit = QPushButton("编辑")
         b_del = QPushButton("删除")
-        b_up = QPushButton("↑ 上移")
-        b_down = QPushButton("↓ 下移")
+        b_up = QPushButton(" 上移")
+        b_up.setIcon(_nav_icon_qicon("上移", THEME["text"], 15))
+        b_down = QPushButton(" 下移")
+        b_down.setIcon(_nav_icon_qicon("下移", THEME["text"], 15))
         b_add.clicked.connect(self._add_step)
         b_edit.clicked.connect(self._edit_step)
         b_del.clicked.connect(self._del_step)

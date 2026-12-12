@@ -63,6 +63,7 @@ from legion_chat import LegionChatPanel
 from empty_state import empty_state
 from legion_status_widget import LegionStatusStrip, LegionAuditFeed
 from ui import THEME
+from ui import _nav_icon_qicon   # v4.354.0：按钮图标去 emoji（同 ui.py re-export）
 from ui import clamp_dialog_to_screen as _clamp_dlg
 from legion_feedback import notice as _notice, team_lineup_brief
 
@@ -637,12 +638,15 @@ class TeamBuildDialog(QDialog):
         lay.addWidget(self.ed)
 
         row = QHBoxLayout()
-        self.b_go = QPushButton("🧙 让 PM 出方案")
+        self.b_go = QPushButton(" 让 PM 出方案")
+        self.b_go.setIcon(_nav_icon_qicon("角色", THEME["text"], 15))
         self.b_go.clicked.connect(self._build)
-        self.b_adopt = QPushButton("➕ 采纳勾选的缺角草案")
+        self.b_adopt = QPushButton(" 采纳勾选的缺角草案")
+        self.b_adopt.setIcon(_nav_icon_qicon("添加", THEME["text"], 15))
         self.b_adopt.setEnabled(False)
         self.b_adopt.clicked.connect(self._adopt_drafts)
-        self.b_skill = QPushButton("🔎 去 GitHub 找缺的技能")
+        self.b_skill = QPushButton(" 去 GitHub 找缺的技能")
+        self.b_skill.setIcon(_nav_icon_qicon("搜索", THEME["text"], 15))
         self.b_skill.setEnabled(False)
         self.b_skill.clicked.connect(self._find_skill)
         row.addWidget(self.b_go)
@@ -704,7 +708,7 @@ class TeamBuildDialog(QDialog):
         self.b_reject = QPushButton("打回")
         self.b_reject.setEnabled(False)
         self.b_reject.clicked.connect(self._reject_plan)
-        b_close = QPushButton("❌ 终止")
+        b_close = QPushButton("终止")
         b_close.clicked.connect(self.reject)
         brow.addWidget(self.b_approve)
         brow.addWidget(self.advice_edit, 1)
@@ -1022,9 +1026,11 @@ class SkillInstallDialog(QDialog):
         row = QHBoxLayout()
         self.ed_q = QLineEdit(query or "")
         self.ed_q.setPlaceholderText("搜什么？例：seo audit / short video script")
-        self.b_go = QPushButton("🔎 搜 GitHub")
+        self.b_go = QPushButton(" 搜 GitHub")
+        self.b_go.setIcon(_nav_icon_qicon("搜索", THEME["text"], 15))
         self.b_go.clicked.connect(self._search)
-        self.b_audit = QPushButton("🛡 让 PM 安全审查")
+        self.b_audit = QPushButton(" 让 PM 安全审查")
+        self.b_audit.setIcon(_nav_icon_qicon("通过", THEME["text"], 15))
         self.b_audit.setEnabled(False)
         self.b_audit.setToolTip("搜到候选后启用；让 PM 给每个候选打安全等级和推荐度")
         self.b_audit.clicked.connect(self._audit)
@@ -1060,7 +1066,8 @@ class SkillInstallDialog(QDialog):
         self.ed_slug = QLineEdit("")
         self.ed_slug.setPlaceholderText("技能目录名，只能字母数字和 -")
         row2.addWidget(self.ed_slug, 1)
-        self.b_inst = QPushButton("⬇ 安装到技能库")
+        self.b_inst = QPushButton(" 安装到技能库")
+        self.b_inst.setIcon(_nav_icon_qicon("下载", THEME["text"], 15))
         self.b_inst.setEnabled(False)
         self.b_inst.clicked.connect(self._install)
         b_close = QPushButton("关闭")
@@ -1362,7 +1369,8 @@ class SkillGapCandidateDialog(QDialog):
         lay.addWidget(self.status)
 
         row = QHBoxLayout()
-        self.b_rescan = QPushButton("🔎 重新搜索")
+        self.b_rescan = QPushButton(" 重新搜索")
+        self.b_rescan.setIcon(_nav_icon_qicon("搜索", THEME["text"], 15))
         self.b_rescan.clicked.connect(self._search_all)
         b_close = QPushButton("关闭")
         b_close.clicked.connect(self.accept)
@@ -1449,7 +1457,8 @@ class SkillGapCandidateDialog(QDialog):
         hl = QHBoxLayout(row)
         hl.setContentsMargins(2, 2, 2, 2)
         hl.addWidget(QLabel(txt), 1)
-        btn = QPushButton("⬇ 安装")
+        btn = QPushButton(" 安装")
+        btn.setIcon(_nav_icon_qicon("下载", THEME["text"], 15))
         btn.clicked.connect(
             lambda _=False, r=repo, g={"name": nm, "for_role": self._gap_for(nm),
                                        "why": (self.gap_meta.get(nm) or {}).get("why", "")}:
@@ -1840,14 +1849,16 @@ class LegionWindow(QWidget):
         rrow.addWidget(self.task_edit, 1)
         rrow.addWidget(self.run_btn)
         # v4.146：任务模板（反复任务一键加载 task_hint，开工前能力审计据此跑）
-        self.tpl_btn = QPushButton("📋 任务模板")
+        self.tpl_btn = QPushButton(" 任务模板")
+        self.tpl_btn.setIcon(_nav_icon_qicon("清单", THEME["text"], 15))
         self.tpl_btn.setToolTip("保存/套用/删除任务模板（must_roles/must_capabilities/task_hint）")
         self.tpl_btn.clicked.connect(self._open_task_templates)
         rrow.addWidget(self.tpl_btn)
         # v4.137：常驻「停止」入口。此前唯一的终止按钮藏在 human 模式的授权弹窗里，
         # 波内执行阶段（最耗时、也正是最想停的时候）界面上压根没有出口 ——
         # 表现为「删了团队它还在跑，而且停不下来」。运行时才显示。
-        self.stop_btn = QPushButton("⛔ 停止")
+        self.stop_btn = QPushButton(" 停止")
+        self.stop_btn.setIcon(_nav_icon_qicon("停止", THEME["text"], 15))
         self.stop_btn.setToolTip(
             "向军团发出停止指令：\n"
             "  • 它会跑完正在进行的这一步后收尾，不把成员调用拦腰砍断\n"
@@ -1925,10 +1936,14 @@ class LegionWindow(QWidget):
         # 顶部 tab 切换条（聊天 / 角色库 / 团队库 / ⚙️编排）
         tab_row = QHBoxLayout()
         tab_row.setSpacing(8)
-        self._tab_chat = QPushButton("💬 聊天")
-        self._tab_roles = QPushButton("👥 角色库")
-        self._tab_teams = QPushButton("🧩 团队库")
-        self._tab_orch = QPushButton("📐 编排")
+        self._tab_chat = QPushButton(" 聊天")
+        self._tab_chat.setIcon(_nav_icon_qicon("对话", THEME["text"], 15))
+        self._tab_roles = QPushButton(" 角色库")
+        self._tab_roles.setIcon(_nav_icon_qicon("角色", THEME["text"], 15))
+        self._tab_teams = QPushButton(" 团队库")
+        self._tab_teams.setIcon(_nav_icon_qicon("技能", THEME["text"], 15))
+        self._tab_orch = QPushButton(" 编排")
+        self._tab_orch.setIcon(_nav_icon_qicon("编排", THEME["text"], 15))
         for _tb in (self._tab_chat, self._tab_roles, self._tab_teams, self._tab_orch):
             _tb.setCheckable(True)
             _tb.setCursor(Qt.PointingHandCursor)
@@ -1943,7 +1958,8 @@ class LegionWindow(QWidget):
         tab_row.addWidget(self._tab_teams)
         # ⚙️ 切换「编排（高级）」页的显隐：只藏 tab 按钮，不销毁任何控件/信号，
         # 高级操作（续跑、波次微调、补录、清记忆）都还在编排页上，随时可展开。
-        self._gear_btn = QPushButton("⚙️")
+        self._gear_btn = QPushButton("")
+        self._gear_btn.setIcon(_nav_icon_qicon("设置", THEME["text"], 16))
         self._gear_btn.setCheckable(True)
         self._gear_btn.setFixedHeight(34)
         self._gear_btn.setFixedWidth(44)
@@ -2035,7 +2051,8 @@ class LegionWindow(QWidget):
             f"border-radius:10px;padding:12px 12px;font-size:13px;color:{THEME['text']};}}")
         rv.addWidget(self.role_detail, 1)
         rb = QHBoxLayout()
-        self.role_edit_btn = QPushButton("✏️ 编辑此角色")
+        self.role_edit_btn = QPushButton(" 编辑此角色")
+        self.role_edit_btn.setIcon(_nav_icon_qicon("编辑", THEME["text"], 15))
         self.role_edit_btn.clicked.connect(self._edit_current_role)
         rb.addWidget(self.role_edit_btn)
         rb.addStretch(1)
@@ -2163,11 +2180,13 @@ class LegionWindow(QWidget):
         b_new_team = QPushButton("+ 新建团队")
         b_new_team.clicked.connect(self._add_project)
         top.addWidget(b_new_team)
-        b_pm_team = QPushButton("🧙 PM 出方案（我审批）")
+        b_pm_team = QPushButton(" PM 出方案（我审批）")
+        b_pm_team.setIcon(_nav_icon_qicon("角色", THEME["text"], 15))
         b_pm_team.clicked.connect(self._auto_team)
         top.addWidget(b_pm_team)
         # v4.148.2（跑通即存配方）：把当前跑通的项目冻结成命名配方进团队库
-        b_save_recipe = QPushButton("💾 存为配方（当前项目）")
+        b_save_recipe = QPushButton(" 存为配方（当前项目）")
+        b_save_recipe.setIcon(_nav_icon_qicon("存档", THEME["text"], 15))
         b_save_recipe.setToolTip(
             "把当前选中项目跑通后的 阵容+波次+纪律+数据口径 冻结成配方：\n"
             "可命名、可配填空变量（inputs）和任务模板，之后从团队库一键克隆启动。")
@@ -2184,9 +2203,11 @@ class LegionWindow(QWidget):
         b_launch.clicked.connect(self._on_team_launch)
         b_clone = QPushButton("⧉ 克隆")
         b_clone.clicked.connect(self._on_team_clone)
-        b_edit = QPushButton("✏️ 编辑成员/波次")
+        b_edit = QPushButton(" 编辑成员/波次")
+        b_edit.setIcon(_nav_icon_qicon("编辑", THEME["text"], 15))
         b_edit.clicked.connect(self._on_team_edit)
-        b_del = QPushButton("🗑 删除")
+        b_del = QPushButton(" 删除")
+        b_del.setIcon(_nav_icon_qicon("删除", THEME["text"], 15))
         b_del.clicked.connect(self._on_team_delete)
         # v4.250.0：克隆/编辑/删除是选中后才需要的低频操作，默认隐藏、选中浮现
         self._team_edit_btns = (b_clone, b_edit, b_del)
@@ -2766,7 +2787,8 @@ class LegionWindow(QWidget):
         row = QHBoxLayout()
         b_tog = QPushButton("挂载 / 取消挂载")
         b_tog.clicked.connect(_toggle)
-        b_arc = QPushButton("🗄 归档（移出扫描）")
+        b_arc = QPushButton(" 归档（移出扫描）")
+        b_arc.setIcon(_nav_icon_qicon("存档", THEME["text"], 15))
         b_arc.clicked.connect(_archive)
         b_close = QPushButton("关闭")
         b_close.clicked.connect(dlg.accept)
@@ -2996,14 +3018,16 @@ class LegionWindow(QWidget):
         row2.addWidget(ap_max)
         row2.addWidget(QLabel("次"))
 
-        b_revoke = QPushButton("↩ 收回全部信任")
+        b_revoke = QPushButton(" 收回全部信任")
+        b_revoke.setIcon(_nav_icon_qicon("收回", THEME["text"], 15))
         b_revoke.setToolTip(
             "一键清空所有「同类自动放行」的累积信任（并记进审计日志）。\n"
             "发现 PM 放错一次，点这里立刻收回 —— 信任是累积的，也必须可撤销。")
         b_revoke.clicked.connect(self._on_revoke_trust)
         row2.addWidget(b_revoke)
 
-        b_auth = QPushButton("🔍 授权记录")
+        b_auth = QPushButton(" 授权记录")
+        b_auth.setIcon(_nav_icon_qicon("搜索", THEME["text"], 15))
         b_auth.setToolTip("查看每一次放行是谁批的（你 / 围栏自动 / 超时未授权）以及依据。")
         b_auth.clicked.connect(self._on_view_auth)
         row2.addWidget(b_auth)
@@ -3363,7 +3387,7 @@ class LegionWindow(QWidget):
         if hasattr(self, "stop_btn"):
             self.stop_btn.setVisible(running)
             self.stop_btn.setEnabled(True)
-            self.stop_btn.setText("⛔ 停止")
+            self.stop_btn.setText(" 停止")
         # 对话页那颗同步显隐（两页共用一个 worker，停的入口也该有两处）
         _cp = getattr(self, "chat_panel", None)
         if _cp is not None and hasattr(_cp, "stop_btn"):
@@ -3942,9 +3966,12 @@ class LegionWindow(QWidget):
         lay.addWidget(cb_remember)
 
         btn_row = QHBoxLayout()
-        b_pass = QPushButton("✅ 放行下一波")
-        b_reject = QPushButton("↩︎ 打回重做")
-        b_abort = QPushButton("⛔ 终止军团")
+        b_pass = QPushButton(" 放行下一波")
+        b_pass.setIcon(_nav_icon_qicon("通过", THEME["text"], 15))
+        b_reject = QPushButton(" 打回重做")
+        b_reject.setIcon(_nav_icon_qicon("收回", THEME["text"], 15))
+        b_abort = QPushButton(" 终止军团")
+        b_abort.setIcon(_nav_icon_qicon("停止", THEME["text"], 15))
         b_pass.setDefault(True)
         btn_row.addWidget(b_pass)
         btn_row.addWidget(b_reject)

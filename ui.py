@@ -1828,7 +1828,8 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
 
         # v4.121：Agent 军团 —— 可自定义团队角色的多项目编排，与小说流水线并列，
         # 不局限于文案创作（数据层 legion.py / 执行器 legion_worker.py / 界面 legion_ui.py）
-        legion_btn = QPushButton("⚔️ Agent 军团")
+        legion_btn = QPushButton(" Agent 军团")
+        legion_btn.setIcon(_nav_icon_qicon("军团", THEME["text"], 15))
         legion_btn.setFixedHeight(34)
         legion_btn.setToolTip("自定义团队角色的多项目军团：自己配角色、分工、波次，不局限于文案")
         legion_btn.setStyleSheet(
@@ -2451,8 +2452,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         # ---- 选项行：时长 / 横竖 / 生成 ----
         opt = QHBoxLayout()
         self.video_duration = QSpinBox()
-        # 新版 agnes-video-2.5-flash 时长合法范围 4~12 秒（旧版可到 16s），
-        # UI 上限同步收窄，避免用户选了 13~16 却被静默钳到 12 而困惑。
+        # 新版 agnes-video-2.5-flash 时长合法 4~12 秒（旧版 16s），UI 上限同步收窄，避免静默钳到 12。
         self.video_duration.setRange(4, 12)
         self.video_duration.setValue(6)
         self.video_duration.setSuffix(" 秒")
@@ -2513,8 +2513,7 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         form_lay.addLayout(_frame_row("尾帧", self.video_last,
                                       "尾帧图 URL，或点“浏览”选本地图（与首帧同选=首尾帧过渡）"))
 
-        # ---- 参考图（reference 模式，最多 5 张）----
-        # 适合固定角色形象/场景/画风跨镜头一致。与首尾帧互斥（多图优先）。
+        # ---- 参考图（reference 模式，最多 5 张）：固定角色/场景/画风跨镜一致；与首尾帧互斥 ----
         self._video_refs = []          # 元素为 data URI 或 http(s) URL
         _ref_btn_style = (
             f"QPushButton{{background:{THEME['card']};border:1px solid {THEME['border']};"
@@ -7169,10 +7168,11 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
             bl.addWidget(desc)
             row = QHBoxLayout()
             row.addStretch(1)
-            reject_btn = QPushButton("拒绝 ✗")
+            reject_btn = QPushButton("拒绝")
             reject_btn.setFixedHeight(32)
             reject_btn.setStyleSheet(self._secondary_btn_style())
-            approve_btn = QPushButton("通过 ✓")
+            approve_btn = QPushButton(" 通过")
+            approve_btn.setIcon(_nav_icon_qicon("通过", THEME["text"], 15))
             approve_btn.setFixedHeight(32)
             approve_btn.setStyleSheet(self._primary_btn_style())
             name = sk.get("name", "")

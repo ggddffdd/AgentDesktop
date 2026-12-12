@@ -7,7 +7,7 @@
 import logging
 import re
 
-VERSION = "v4.353.0"
+VERSION = "v4.354.0"
 
 _log = logging.getLogger("legion")
 

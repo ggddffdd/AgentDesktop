@@ -185,8 +185,11 @@ def part_c():
     check("_load_session 调 ensure_project_scaffold",
           "p.ensure_project_scaffold()" in dp)
     check("恢复后调用远端接回横幅", "_maybe_offer_remote_resume(app)" in dp)
+    # v4.354.0：按钮图标改 SVG（去 emoji 🔌/🗑），锚点更新为按钮构造处的真实文案；
+    # 断言强度不变——仍要求两个按钮都存在，只是不再拿已废弃的 emoji 当地标。
     check("横幅存在两个按钮",
-          "🔌 继续查询已提交任务" in dp and "放弃并重新生成" in dp)
+          'QPushButton(" 继续查询已提交任务")' in dp
+          and 'QPushButton(" 放弃并重新生成")' in dp)
     check("接回跑在后台线程（不卡 UI）", "_kick_bg(app, _work, _done" in dp)
     check("后台线程不回调 UI（避免跨线程改控件）",
           "_work" in dp and "on_clip=lambda" not in dp.split("def _do_resume")[1][:900])

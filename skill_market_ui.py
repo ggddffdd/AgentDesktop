@@ -34,6 +34,7 @@ from PySide6.QtGui import QFont, QColor, QDesktopServices
 
 import config
 from ui import THEME
+from ui import _nav_icon_qicon   # v4.354.0：按钮图标去 emoji
 from theme_qss import FONT_FAMILY
 from skill_loader import scan_skills, normalize_skill_name
 
@@ -110,7 +111,8 @@ class SkillMarketWindow(QMainWindow):
         title_row.addWidget(title)
         title_row.addStretch(1)
 
-        self.search_online_btn = QPushButton("🔎 在线搜索")
+        self.search_online_btn = QPushButton(" 在线搜索")
+        self.search_online_btn.setIcon(_nav_icon_qicon("搜索", THEME["text"], 15))
         self.search_online_btn.setFixedHeight(32)
         self.search_online_btn.setToolTip("联网搜 GitHub 社区技能（网络不可达时自动降级）")
         self.search_online_btn.clicked.connect(self._online_search)
