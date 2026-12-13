@@ -103,11 +103,29 @@ def _synonym_variants(query):
 
 
 def _bm25_scores(query, docs):
-    """BM25 打分：query 为 token 列表，docs 为 token 列表的列表；返回分数列表。"""
+    """BM25 打分：query/docs 可为原文或 token 列表，统一分词后返回分数列表。"""
+    # CI #179：查询与文档必须过同一分词口径。否则 jieba 可能把查询「苹果」
+    # 切成单字，而测试文档 token 仍是整词，导致相关文档得 0 分。
+    if isinstance(query, str):
+        q_tokens = _tokenize_for_bm25(query)
+    else:
+        q_tokens = []
+        for item in query or []:
+            q_tokens.extend(_tokenize_for_bm25(str(item)))
+    q_tokens = list(dict.fromkeys(q_tokens))
+
+    normalized_docs = []
+    for doc in docs or []:
+        if isinstance(doc, str):
+            normalized_docs.append(_tokenize_for_bm25(doc))
+        else:
+            tokens = []
+            for item in doc or []:
+                tokens.extend(_tokenize_for_bm25(str(item)))
+            normalized_docs.append(tokens)
+    docs = normalized_docs
     if not docs:
         return []
-    tokenized = [q if isinstance(q, (list, tuple)) else _tokenize_for_bm25(q) for q in ([query] if isinstance(query, str) else query)]
-    q_tokens = tokenized[0] if tokenized else []
     avgdl = max(1.0, sum(len(d) for d in docs) / len(docs))
     df = {}
     for tok in set(q_tokens):

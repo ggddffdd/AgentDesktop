@@ -71,6 +71,20 @@ if callable(bm25):
         ok = (len(scores) == 3 and scores[0] > scores[1] and scores[2] > scores[1])
         check("A7  BM25 相关文档排前", ok, repr(scores))
         check("A8  BM25 分数非负", all(s >= 0 for s in scores), repr(scores))
+        # CI #179 防回归：原文 docs 与已分词 docs、原文 query 与 token query
+        # 必须同分——分词口径不统一时会把「苹果」切成单字而整词文档得 0 分。
+        raw_docs = ["苹果手机发布", "香蕉水果", "苹果水果营养"]
+        s_raw = bm25("苹果", raw_docs)
+        s_tok = bm25("苹果", docs)
+        s_tok_query = bm25(["苹果"], docs)
+        check("A8b 原文/已分词 docs 同分（分词口径统一）",
+              len(s_raw) == 3 and len(s_tok) == 3
+              and all(abs(a - b) < 1e-9 for a, b in zip(s_raw, s_tok)),
+              repr((s_raw, s_tok)))
+        check("A8c token 查询与原文查询同分（查询口径统一）",
+              len(s_tok) == len(s_tok_query)
+              and all(abs(a - b) < 1e-9 for a, b in zip(s_tok, s_tok_query)),
+              repr((s_tok, s_tok_query)))
     except Exception as e:
         check("A7  BM25 相关文档排前", False, "EXC " + str(e))
         check("A8  BM25 分数非负", False, "EXC " + str(e))

@@ -15,6 +15,10 @@ orchestrate/
 frames/
 images/
 avatars/
+# CI #179：应用 logo 是正式资源，需入库；其余 images/ 内容仍按个人生成物忽略。
+!images/
+images/*
+!images/logo.png
 
 # ===== 构建产物 =====
 # build_safe.py 的构建日志（每次打包都会重写，无版本价值，且体积不小）
@@ -83,6 +87,8 @@ tools_protocol_analysis.md
 
 # ===== 二进制资源（含品牌视觉，无法文本脱敏） =====
 icon.ico
+# CI #179：应用图标是正式资源，需入库（此前被通用二进制规则误忽略）。
+!icon.ico
 
 # ===== 调试 / 验证产物（不进版本库） =====
 # 探针脚本（_probe_*/probe_* 前缀）

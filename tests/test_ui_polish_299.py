@@ -69,6 +69,10 @@ try:
     check("A4 猫 icon.ico 内含多尺寸（256 在列）", (256, 256) in _sizes, str(_sizes))
     _lg = Image.open(os.path.join(ROOT, "images", "logo.png"))
     check("A5 logo.png 为 256×256", _lg.size == (256, 256), str(_lg.size))
+    # CI #179：非空壳/纯色占位图——真实猫头素材应有丰富色阶。
+    _colors = _lg.convert("RGB").getcolors(maxcolors=200000)
+    check("A5b logo.png 非纯色占位", _colors is None or len(_colors) > 1,
+          str(None if _colors is None else len(_colors)))
 except Exception as e:
     check("A4/A5 图标可读", False, "%s: %s" % (type(e).__name__, e))
 
