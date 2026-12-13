@@ -183,6 +183,9 @@ want = ["intent_guard", "cancel_token", "legion_permissions", "task_graph",
         # v4.316.0：主线程卡死自证 watchdog。不进 want 则其标记全假红
         # （v4.304/305/306/307/309 同类坑反复踩过）。
         "hang_watchdog",
+        # v4.357.0：tooltip 黑底修复（theme_qss.py 里的 tooltip_qss 函数）。
+        # 不进 want 则 info.get("theme_qss")={} → marks 全假红。
+        "theme_qss",
         ]
 present = {w: (w in za.toc) for w in want}
 info = {w: mod_consts(w) for w in want}
@@ -652,6 +655,10 @@ def main():
         "legion_chat": ["member_line_summary", "_MEMBER_SUMMARY_MAX",
                         "读该成员节点的产出首句",
                         "v4.295.0 起按 (pid, key) 回读该"],
+        # v4.357.0：tooltip 黑底修复（三处接线：欢迎页发送按钮、导演台步骤标签、工具箱技能卡片）
+        # 注：tooltip_qss 是 theme_qss.py 里的函数，ui.py 只是 import 它，
+        # 所以 ui.py 的字节码里没有这个字符串，必须钉在 theme_qss 模块上。
+        "theme_qss": ["tooltip_qss", "QToolTip"],
     }
     for mod, keys in marks.items():
         mi = info.get(mod) or {}

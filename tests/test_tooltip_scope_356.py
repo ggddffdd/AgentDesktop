@@ -1,22 +1,31 @@
 # -*- coding: utf-8 -*-
-"""v4.356.0 判据：控件自设样式表后 tooltip 黑底修复。
+"""v4.356.0 / v4.357.0 判据：控件自设样式表后 tooltip 黑底修复。
 
 背景（实测取证，不是推测）
 ------------------------
 用户截图里的会话行提示框是**纯黑底 (0,0,0) + 深灰字 #1F2937**，对比度极低几乎看不清。
-干净 Qt 程序 + 同样 QSS → 白底正常；真实程序 → 黑底。
 
-根因：Qt 的样式表作用域是「控件自己 setStyleSheet 后，样式解析下沉到该控件的表」，
-祖先链（ChatWindow 与 app 级）的 `QToolTip{}` 规则**不再参与解析** → tooltip 回落
-QPalette 默认态，本机表现为纯黑底。
+根因（v4.357.0 实测定性，**修正 v4.356.0 的错误归因**）：Qt 解析 QToolTip 样式时，
+只认**离控件最近的、含 QToolTip 规则的那一层样式表**；中间任何一层 setStyleSheet
+只要没写 QToolTip 规则就会在这一层截断，不再向上找。
 
-项目里已有先例：`ui.py` 的 `_dv_make_card`（导演台卡片）自设样式表时补了 QToolTip 规则。
-本波把该绕法固化成 `theme_qss.tooltip_qss()`，并接到两个漏掉的调用点：
-会话行（row）与欢迎卡（card）。
+  · ChatWindow 窗口级 QToolTip 规则（ui.py 的 setStyleSheet 里那段）→ 改成绿色，实测仍白，不生效
+  · QApplication 级规则（main.py）→ 改成红色，实测仍白，不生效
+  · 控件自己拼的 tooltip_qss() → 改成绿色，实测变绿，**只有它生效**
+  · 会话行完全不设样式表 → 仍然黑（它最近的有表的祖先只有 background，一样截断）
+
+v4.356.0 当时写的「控件自设样式表导致样式下沉」是错的：最后一条实测
+（不设样式表照样黑）就否掉了它。真正原因是从 ui.py 的 central / content /
+right_area / main_stack / welcome_page / chat_page 六层容器起，每层都设了
+`background:{THEME['bg']}`，图层图层截断。
+
+修法：把绕法固化成 `theme_qss.tooltip_qss()`，拼进控件自己的样式表。
+v4.356.0 接了两处（会话行、欢迎卡）；v4.357.0 补两处真机实测确证为黑的
+（欢迎页发送按钮、导演台 _StepChip）。
 
 A 层：tooltip_qss() 产出契约
-B 层：调用点接线锚定
-C 层：真实渲染像素（拼上规则后必须不是黑底）
+B 层：调用点接线锚定（4 处）
+C 层：真实渲染像素（拼上规则后必须不是黑底，并带裸控件反证）
 """
 import os
 import re
@@ -82,6 +91,32 @@ def part_wiring():
 
     check("B3 ui.py 内确实导入了 tooltip_qss",
           "from theme_qss import tooltip_qss" in src, "未找到导入语句")
+
+    # v4.357.0：欢迎页发送按钮（真机实测纯黑）
+    k = src.find('quick_send.setToolTip("发送")')
+    send_seg = src[k:k + 600] if k >= 0 else ""
+    check("B6 欢迎页发送按钮 setStyleSheet 拼了 tooltip_qss()",
+          "tooltip_qss()" in send_seg, send_seg[:200])
+
+    # v4.357.0：导演台步骤条 _StepChip（真机实测纯黑）
+    # 锚点必须锁定 _paint_steps 里那次重绘 —— 创建时还有一处
+    # `lb.setStyleSheet(_step_style(i == 0))`，不是本波改的地方。
+    dp = _read("director_panel.py")
+    m = dp.find("lb.setStyleSheet(_step_style(\n            i == viewing,")
+    step_seg = dp[m:m + 400] if m >= 0 else ""
+    check("B7 导演台 _StepChip setStyleSheet 拼了 tooltip_qss()",
+          "tooltip_qss()" in step_seg, step_seg[:200])
+    check("B8 director_panel.py 内导入了 tooltip_qss",
+          "from theme_qss import tooltip_qss" in dp, "未找到导入语句")
+
+    # v4.357.0：工具箱技能卡片按钮（真机实测纯黑，大哥截图实证）
+    # 注意：setStyleSheet 在 setToolTip 之前，所以要往前找
+    k2 = src.find('btn.setToolTip(sk.get("desc", ""))')
+    toolbox_seg = src[max(0, k2-600):k2 + 100] if k2 >= 0 else ""
+    check("B9 工具箱技能卡片 setStyleSheet 拼了 tooltip_qss()",
+          "tooltip_qss()" in toolbox_seg, toolbox_seg[:200])
+    check("B10 工具箱按钮 tooltip 文案取自 sk.desc",
+          'btn.setToolTip(sk.get("desc", ""))' in src)
 
     # 会话行与欢迎卡都必须先 setToolTip、后设样式表（顺序反了规则仍生效，但不可读）
     check("B4 会话行 tooltip 文案仍是「点击继续对话」",

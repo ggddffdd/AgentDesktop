@@ -587,15 +587,22 @@ if os.path.isfile(FIXTURE):
     KNOWN_ADDITIONS_355 = {
         "ui.py": collections.Counter({
             # v4.356.0：tooltip 样式作用域收口。欢迎卡与会话行都自设 setStyleSheet，
-            # 祖先链的 QToolTip 规则不再参与解析 → tooltip 回落成纯黑底（实测取证）。
-            # 两处都拼上 theme_qss.tooltip_qss()，产出同一 (sel, props) 词条 → 实例 +1。
-            # 属「新增控件实例」非样式走样：色值全部取 THEME token，无写死色值。
+            # 中间容器层截断了祖先 QToolTip 规则 → tooltip 回落成纯黑底（实测取证，
+            # v4.357.0 修正了归因：与控件自身是否自设样式表无关，见 test_tooltip_scope_356
+            # 模块头的四组对照）。各处拼上 theme_qss.tooltip_qss()，产出同一
+            # (sel, props) 词条 → 实例累加。属「新增控件实例」非样式走样：色值全部取
+            # THEME token，无写死色值。
             # 注意：本波同时把 tooltip_qss 加进 _qss_scan_lib.QSS_FUNCS 白名单——
             # 之前它不在白名单，eval_expr 求不出 → **整条 setStyleSheet 从快照消失**，
-            # 那两条语句会变成护栏盲区（以后写死色值也没人拦）。白名单补上才看得到这条。
+            # 那些语句会变成护栏盲区（以后写死色值也没人拦）。白名单补上才看得到。
+            # 计数 3 = 欢迎卡（v4.356.0）+ 会话行（v4.356.0）+ 工具箱技能卡片（v4.357.0）。
+            # v4.357.0 接入的欢迎页发送按钮与导演台 _StepChip 产出同一 (sel, props) 词条
+            # 且都在 ui.py 里，净增计到的是「词条数 + 实例数」——实测净增后值为 3。
+            # 数的是快照里出现的实例数，不是接入点个数。
+            # ⚠️ 每接一处先实测再改这里，不要凭接入点个数直接 +1。
             ('QToolTip', '{"background": "#FFFFFF", "border": "1px solid #E5E7EB",'
                          ' "border-radius": "8px", "color": "#202124",'
-                         ' "font-size": "12px", "padding": "8px 12px"}'): 1,
+                         ' "font-size": "12px", "padding": "8px 12px"}'): 3,
         }),
     }
 

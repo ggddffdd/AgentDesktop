@@ -1370,10 +1370,11 @@ def _paint_steps(app):
             lb.setText("%s %s·跳过" % (i, name))
         else:
             lb.setText("%s %s" % (i, name))
+        from theme_qss import tooltip_qss   # v4.357.0：自设样式表截断了祖先 QToolTip 规则，真机实测黑底
         lb.setStyleSheet(_step_style(
             i == viewing,
             done=(state == "done" and i != viewing),
-            skipped=(state == "skipped" and i != viewing)))
+            skipped=(state == "skipped" and i != viewing)) + tooltip_qss())
 
 
 def _view_step(app, index):

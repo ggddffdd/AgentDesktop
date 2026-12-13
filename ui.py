@@ -3182,10 +3182,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
                 btn.setIcon(_nav_icon_qicon(_skill_icon_name(sk), THEME["accent"], 17))
                 btn.setFixedHeight(32)
                 btn.setCursor(Qt.PointingHandCursor)
-                btn.setStyleSheet(
+                from theme_qss import tooltip_qss; btn.setStyleSheet(
                     f"QPushButton{{background:transparent;border:none;padding:0 2px;"
                     f"font-size:13px;font-weight:600;color:{THEME['text']};text-align:left;}}"
-                    f"QPushButton:hover{{color:{THEME['accent']};}}")
+                    f"QPushButton:hover{{color:{THEME['accent']};}}" + tooltip_qss())
                 btn.setToolTip(sk.get("desc", ""))
                 btn.clicked.connect(lambda _=False, sid=sk["id"]: self._on_tool_pick(sid))
                 skill_lay.addWidget(btn)
@@ -3723,10 +3723,10 @@ class ChatWindow(FocusChromeMixin, ChatAuditMixin, ChatAgentEventsMixin,
         quick_send.setFixedSize(34, 34)
         quick_send.setCursor(Qt.PointingHandCursor)
         quick_send.setToolTip("发送")
-        quick_send.setStyleSheet(
-            f"QPushButton{{background:{THEME['accent']};color:white;border:none;"
+        from theme_qss import tooltip_qss   # v4.357.0 补 QToolTip 防黑底
+        quick_send.setStyleSheet(f"QPushButton{{background:{THEME['accent']};color:white;border:none;"
             f"border-radius:17px;font-size:{THEME['font_icon_btn']};font-weight:600;}}"
-            f"QPushButton:hover{{background:{THEME['accent_hover']};}}")
+            f"QPushButton:hover{{background:{THEME['accent_hover']};}}" + tooltip_qss())
         quick_send.clicked.connect(self._welcome_quick_send)
         quick_bar.addWidget(quick_send)
         qb_lay.addLayout(quick_bar)
